@@ -84,6 +84,14 @@ L’appel du rapport utilise `max_completion_tokens=2400` et un délai HTTPX de 
 
 Si Groq échoue, les textes IA sont absents et l’écran affiche **Analyse Groq non obtenue** avec les pistes des règles. Un rapport HTTP 200 signifie que les mesures/PDF sont disponibles, pas que l’analyse IA a réussi. Pour vérifier l’IA, contrôler `analysis` non nul, `summary.provider_status=ready`, `summary.generation`, et relire le contenu. Un test avec double ne prouve pas un appel réel. Le gain métier reste à évaluer avec un Facility Manager.
 
+### PDF autonome pour le Facility Manager (IOT-92)
+
+Après **Générer le rapport IA**, **Télécharger le PDF** fournit un document lisible sans le tableau de bord : synthèse et quatre KPI avec leurs dénominateurs, couverture des mesures, comparaison visuelle des salles, priorités avec constats/étapes/suivi, inventaire et mesures de chaque salle, puis évolution, définitions et traçabilité en annexes. Les dates, horaires Paris, source réelle/simulée/mixte et pagination sont imprimés.
+
+Le temps réservé et la présence mesurée sont distincts. Les salles insuffisamment observées ne sont pas classées par occupation ; les trous des courbes ne valent pas zéro. Capacité et équipements viennent de l’inventaire, sans déduire le nombre de participants ou une cause de préférence. Les textes IA acceptés et les faits de l’instantané sont conservés. Le rendu et le téléchargement ne font aucun nouvel appel au fournisseur. En repli, la source des propositions reste explicitement les règles OptiSpace.
+
+La mise en page s’applique aux nouveaux rapports. Un PDF déjà généré reste l’ancien instantané : générer un nouveau rapport pour obtenir cette présentation. Aucun envoi automatique par courriel n’est ajouté.
+
 ## Configuration Groq
 
 Ouvrir `scripts/local-demo/Configurer-Groq.cmd`, coller la clé dans la saisie masquée puis valider avec Entrée. Attendre **Clé Groq enregistrée. Le serveur peut maintenant la charger.** Le script appelle `Set-OptiSpaceGroq.ps1` et conserve la clé dans `.groq-key.xml`, chiffrée pour le compte Windows courant et exclue de Git. Aucun accès au compte ni partage de clé dans le chat n’est nécessaire.
