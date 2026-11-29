@@ -32,7 +32,8 @@ def select_facts(kpis: dict, allowed_ids: list[str], recommendation_ids: list[st
         "Return NONE when it is the only allowed recommendation ID."
     )
     result = _request_json({"kpis": kpis}, guidance, schema,
-                           max_output_tokens=512, timeout=12.0, schema_name="room_usage_summary")
+                           max_output_tokens=512, timeout=12.0, schema_name="room_usage_summary",
+                           retry_incomplete=True)
     if result is None:
         return None
     try:
@@ -54,12 +55,24 @@ def analyze_report(facts: dict, allowed_ids: list[str]) -> tuple[ReportAnalysis,
 
 
 def _request_json(payload: dict, guidance: str, schema: dict, *, max_output_tokens=2400, timeout=30.0,
-                  schema_name="facility_manager_analysis") -> JsonGeneration | None:
+                  schema_name="facility_manager_analysis", retry_incomplete=False) -> JsonGeneration | None:
     config = get_settings()
     key = config.groq_api_key.get_secret_value().strip()
     if not key:
         return None
     started = perf_counter()
+
+    def retry():
+        # A single retry for truncated/invalid structured generations, with the remaining timeout allowance.
+        # HTTPX applies this allowance per network phase, not as a strict wall-clock deadline.
+        # Keep the same schema and all downstream checks; never retry auth, quota or unknown 400 errors.
+        remaining = timeout - (perf_counter() - started)
+        if not retry_incomplete or remaining <= 0:
+            return None
+        logger.info("Groq summary retry (incomplete_structured_output)")
+        return _request_json(payload, guidance, schema, max_output_tokens=1024, timeout=remaining,
+                             schema_name=schema_name)
+
     try:
         response = httpx.post(
             COMPLETIONS_URL,
@@ -77,6 +90,9 @@ def _request_json(payload: dict, guidance: str, schema: dict, *, max_output_toke
         response.raise_for_status()
         body = response.json()
         choice = body["choices"][0]
+        if choice["finish_reason"] == "length" and not choice["message"].get("refusal"):
+            logger.warning("Groq generation unavailable (output_limit)")
+            return retry()
         if choice["finish_reason"] != "stop" or choice["message"].get("refusal"):
             raise ValueError("Incomplete or refused analysis")
         content = choice["message"]["content"]
@@ -97,7 +113,14 @@ def _request_json(payload: dict, guidance: str, schema: dict, *, max_output_toke
         return JsonGeneration(content, version, trace)
     except httpx.HTTPStatusError as exc:
         # Provider error bodies may repeat request content; never log them or the credential.
-        logger.warning("Groq generation unavailable (HTTP %s)", exc.response.status_code)
+        try:
+            code = exc.response.json().get("error", {}).get("code")
+        except (ValueError, AttributeError, TypeError):
+            code = None
+        safe_code = code if code in ("json_validate_failed", "invalid_api_key", "rate_limit_exceeded", "model_not_found") else "unspecified"
+        logger.warning("Groq generation unavailable (HTTP %s, %s)", exc.response.status_code, safe_code)
+        if exc.response.status_code == 400 and code == "json_validate_failed":
+            return retry()
         return None
     except (httpx.HTTPError, AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
         logger.warning("Groq generation unavailable (%s)", type(exc).__name__)

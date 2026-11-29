@@ -3,6 +3,7 @@ import { fmtDuration, toParis } from '../../time.js'
 import { Button } from '../../ui/Button.jsx'
 import { Icon, ICONS } from '../../ui/Icon.jsx'
 import { ReportTrend } from './ReportTrend.jsx'
+import { RoomComparison, RoomHighlights } from './RoomComparison.jsx'
 
 const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 const value = (number, unit = '') => number == null ? 'Indisponible' : `${nf.format(number)}${unit}`
@@ -12,8 +13,9 @@ const formatEvidence = (text) => text
   .replace(/\b(\d+(?:\.\d+)?) min\b/g, (_, number) => `${nf.format(Number(number))} min`)
   .replace(/\b(\d+(?:\.\d+)?) %/g, (_, number) => `${nf.format(Number(number))} %`)
 const dateLabel = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Paris' })
-const TABS = [['actions', 'Recommandations'], ['indicators', 'Indicateurs'], ['rooms', 'Salles']]
+const TABS = [['rooms', 'Comparer les salles'], ['actions', 'Recommandations'], ['indicators', 'Évolution']]
 const providerStates = (name) => ({
+  not_requested: ['Indicateurs prêts', 'Les chiffres sont disponibles. Générez le rapport IA pour obtenir l’analyse rédigée et son PDF.'],
   ready: [`Sélection assistée par ${name}`, 'L’IA classe les actions. OptiSpace calcule les chiffres et prépare les textes.'],
   unavailable: [`Analyse ${name} non obtenue`, 'Aucune analyse IA acceptée pour ce rapport. Les mesures et les pistes issues des règles restent disponibles.'],
   not_configured: ['Sélection par les règles OptiSpace', `${name} non configuré : aucune analyse IA n’a été générée.`],
@@ -114,7 +116,7 @@ function Metrics({ report }) {
         ['Occupation mesurée', totals.occupancy_pct, '%', `${fmtDuration(totals.occupied_min)} occupées sur ${fmtDuration(totals.observed_min)} observables`],
         ['Usage sans réservation', totals.unreserved_pct, '%', `${fmtDuration(totals.unreserved_min)} sur le temps occupé`],
         ['Réservé mais vide', totals.reserved_empty_pct, '%', `${fmtDuration(totals.reserved_empty_min)} vides sur ${fmtDuration(totals.reserved_observed_min)} réservées observables`],
-        ['Première présence', totals.arrival_avg_min, 'min', `Délai moyen · ${totals.arrival_sample_count} réservations évaluables`],
+        ['Réservations', totals.reservation_count, '', `${fmtDuration(totals.reserved_initial_min)} réservées sur la période`],
       ].map(([label, number, unit, detail], index) => <div key={label} className={`report-metric report-metric-${index}`}><dt>{label}</dt><dd className={`num${number == null ? ' report-metric-empty' : ''}`}>{value(number)}{number != null && <span className="report-metric-unit"> {unit}</span>}</dd><dd className="report-help">{detail}</dd></div>)}
     </dl>
 }
@@ -124,11 +126,12 @@ function Indicators({ report }) {
   return <>
     <div className="report-panel-heading"><h4>Comment les usages évoluent-ils ?</h4><p>Choisissez un indicateur, puis un jour pour explorer les mesures.</p></div>
     <ReportTrend report={report} />
-    <details className="report-fold"><summary>Comprendre les quatre indicateurs</summary>
+    <details className="report-fold"><summary>Comprendre les indicateurs</summary>
       <dl className="report-definitions">
         <div><dt>Occupation mesurée</dt><dd>Temps avec une présence détectée, divisé par le temps mesuré.</dd></div>
         <div><dt>Usage sans réservation</dt><dd>Temps occupé sans réservation effective, divisé par tout le temps occupé.</dd></div>
         <div><dt>Réservé mais vide</dt><dd>Temps réservé et observé vide, divisé par le temps réservé observable.</dd></div>
+        <div><dt>Réservations</dt><dd>Nombre de réservations incluses dans le périmètre. La durée cumulée correspond au temps initialement réservé dans les horaires analysés.</dd></div>
         <div><dt>Première présence</dt><dd>Délai moyen entre le début de la réservation et la première présence détectée. Médiane : {value(totals.arrival_median_min, ' min')}.</dd></div>
       </dl>
     <p className="report-help">{totals.arrival_unevaluated_count} réservation(s) non évaluables pour le délai. La présence détectée ne permet pas d’identifier le réservant.</p>
@@ -150,29 +153,8 @@ function Indicators({ report }) {
   </>
 }
 
-function Rooms({ report }) {
-  return <>
-    <div className="report-panel-heading"><h4>Détail par salle</h4><p>Repérez les écarts et vérifiez la couverture avant de comparer les salles.</p></div>
-    <div className="report-table-scroll" role="region" aria-label="Indicateurs par salle" tabIndex={0}>
-      <table className="report-room-table">
-        <thead><tr>{['Salle', 'Occupation', 'Sans réservation', 'Réservé mais vide', 'Première présence', 'Couverture'].map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-        <tbody>{report.rooms.map((room) => <tr key={room.id}>
-          <th scope="row">{room.name}<small>{room.capacity} places · {room.equipment.join(', ') || 'Aucun équipement déclaré'}</small></th>
-          {[
-            ['Occupation', value(room.current.occupancy_pct, ' %')],
-            ['Sans réservation', `${fmtDuration(room.current.unreserved_min)} · ${value(room.current.unreserved_pct, ' %')}`],
-            ['Réservé mais vide', `${fmtDuration(room.current.reserved_empty_min)} · ${value(room.current.reserved_empty_pct, ' %')}`],
-            ['Première présence', `${value(room.current.arrival_avg_min, ' min')} · ${room.current.arrival_sample_count} évaluables`],
-            ['Couverture', `${value(room.current.coverage_pct, ' %')}${room.reliable ? '' : ' · à vérifier'}`],
-          ].map(([label, cell]) => <td key={label} data-label={label}>{cell}</td>)}
-        </tr>)}</tbody>
-      </table>
-    </div>
-  </>
-}
-
 export function ReportResults({ report, headingRef, retry }) {
-  const [tab, setTab] = useState('actions')
+  const [tab, setTab] = useState('rooms')
   const start = toParis(new Date(report.period.from)).date
   const end = toParis(new Date(Date.parse(report.period.to) - 1)).date
   const count = report.recommendations.length
@@ -190,20 +172,22 @@ export function ReportResults({ report, headingRef, retry }) {
   }
   return <div className="report-results">
     <div className="report-result-header">
-      <div><p className="report-eyebrow">Votre rapport d’usage</p>
+      <div><p className="report-eyebrow">Vue d’ensemble</p>
         <h3 ref={headingRef} tabIndex={-1} className="report-result-title">{report.rooms.length === 1 ? report.rooms[0].name : `${report.rooms.length} salles, une vue d’ensemble.`}</h3>
         <p className="report-period">Du {dateLabel(start)} au {dateLabel(end)} · {report.schedule.start_hour} h–{report.schedule.end_hour} h · {report.schedule.weekdays_only ? 'lundi–vendredi' : 'tous les jours'}</p>
         <p className="report-scope"><span className="report-source">{({ simulated: 'Données simulées', real: 'Données réelles', mixed: 'Données mixtes' })[report.source_mode] ?? 'Source indisponible'}</span><span>Chiffres calculés par OptiSpace</span></p>
       </div>
-      <Button onClick={() => download(report)}><Icon d="M12 3v12M8 11l4 4 4-4M5 17v4h14v-4" />Télécharger le PDF</Button>
+      {report.pdf_base64 && <Button onClick={() => download(report)}><Icon d="M12 3v12M8 11l4 4 4-4M5 17v4h14v-4" />Télécharger le PDF</Button>}
     </div>
     <Metrics report={report} />
+    <RoomHighlights rooms={report.rooms} />
     {!authored && <div className={`report-provider${assisted ? ' report-provider-ai' : ''}`} role="status">
       <strong>{authored ? `Analyse rédigée par l’IA · ${providerName}` : providerTitle}</strong>
       <span>{authored ? 'Synthèse, priorités et étapes proposées par l’IA. Chiffres calculés par OptiSpace.' : providerExplanation}</span>
       {report.summary.provider_status === 'unavailable' && retry && <Button onClick={retry}>Réessayer l’analyse {providerName}</Button>}
     </div>}
     <MeasurementQuality report={report} />
+    {authored && <div className="report-overview-ai"><AIAnalysis report={report} providerName={providerName} /></div>}
 
     <div className="report-tabs" role="tablist" aria-label="Explorer le rapport">
       {TABS.map(([key, label], index) => <button key={key} type="button" role="tab" id={`report-tab-${key}`} aria-selected={tab === key}
@@ -218,7 +202,6 @@ export function ReportResults({ report, headingRef, retry }) {
       {count ? <ActionList actions={report.recommendations} rooms={report.rooms} ranked analysis={authored ? report.analysis : null} providerName={providerName} /> : <div className="report-no-actions">
         <Icon d={ICONS.search} size={24} /><p>{!report.totals.observed_min ? 'Choisissez une autre période ou vérifiez les mesures dans l’onglet Salles.' : 'Les critères actuels ne déclenchent aucune recommandation. Consultez les indicateurs pour examiner les usages.'}</p>
       </div>}
-      {authored && <AIAnalysis report={report} providerName={providerName} />}
       {report.baseline_recommendations && <details className="report-fold">
         <summary>Comprendre la sélection des priorités</summary>
         <p>OptiSpace calcule les indicateurs et les pistes possibles. L’IA sélectionne jusqu’à trois pistes et, lorsqu’une analyse est disponible, rédige la synthèse, les justifications et les étapes proposées. Les constats chiffrés et les indicateurs de suivi viennent d’OptiSpace.</p>
@@ -233,7 +216,7 @@ export function ReportResults({ report, headingRef, retry }) {
       </details>
     </div>
     <div id="report-panel-indicators" role="tabpanel" aria-labelledby="report-tab-indicators" tabIndex={0} hidden={tab !== 'indicators'} className="report-panel"><Indicators report={report} /></div>
-    <div id="report-panel-rooms" role="tabpanel" aria-labelledby="report-tab-rooms" tabIndex={0} hidden={tab !== 'rooms'} className="report-panel"><Rooms report={report} /></div>
+    <div id="report-panel-rooms" role="tabpanel" aria-labelledby="report-tab-rooms" tabIndex={0} hidden={tab !== 'rooms'} className="report-panel"><RoomComparison report={report} /></div>
     <footer className="report-footer">
       {authored && <details className="report-fold report-method"><summary>Vérifier la génération {providerName}</summary>
         <p>Un appel au fournisseur a renvoyé cette analyse. Le serveur a accepté sa structure et ses références ; cela ne garantit pas la justesse de chaque interprétation. Relisez les propositions avant de décider.</p>

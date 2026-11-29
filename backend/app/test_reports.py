@@ -64,6 +64,44 @@ def report_params():
     return {"from": iso(at("00:00")), "to": iso(at("00:00", day=3)), "start_hour": 9, "end_hour": 18}
 
 
+def test_overview_is_fm_only_tenant_scoped_and_never_calls_ai_or_pdf(client, db, claims, frozen_clock,
+                                                                  settings_env, monkeypatch):
+    frozen_clock.now = at("18:00", day=3)
+    settings_env(GROQ_API_KEY="configured-test-key")
+    monkeypatch.setattr(httpx, "post", lambda *a, **kw: pytest.fail("Overview must not contact AI"))
+    monkeypatch.setattr(report_pdf, "render", lambda *a, **kw: pytest.fail("Overview must not render a PDF"))
+    room = make_space(db, "Salle A", SpaceType.MEETING_ROOM, 6, device=False)
+    room.equipment = ["Écran"]
+    room.description = "Salle calme"
+    db.commit()
+    j01(db, room)
+    assert client.get("/api/v1/reports/usage", params=report_params()).status_code == 403
+    claims["groups"] = FM
+    response = client.get("/api/v1/reports/usage", params=report_params())
+    assert response.status_code == 200
+    overview = response.json()
+    assert "pdf_base64" not in overview and overview["analysis"] is None
+    assert overview["summary"]["provider_status"] == "not_requested"
+    assert [r["id"] for r in overview["rooms"]] == [str(room.id)]
+    assert overview["rooms"][0]["equipment"] == ["Écran"]
+    assert overview["rooms"][0]["description"] == "Salle calme"
+    day = overview["rooms"][0]["trend"][0]
+    assert day["occupancy_pct"] == pytest.approx(100 * day["occupied_min"] / day["observed_min"])
+    assert overview["totals"] == reports.compute(db, "demo-a", at("00:00"), at("00:00", day=3),
+                                                 frozen_clock.now, assist_analysis=False)["totals"]
+    claims["organization"] = ["demo-b"]
+    assert client.get("/api/v1/reports/usage", params=report_params()).json()["rooms"] == []
+    assert client.get("/api/v1/reports/usage", params={**report_params(), "space_id": str(room.id)}).status_code == 404
+    claims["groups"] = ["project-members"]
+    assert client.get("/api/v1/reports/usage", params=report_params()).status_code == 403
+
+
+def test_overview_rejects_invalid_range(client, claims):
+    claims["groups"] = FM
+    response = client.get("/api/v1/reports/usage", params={**report_params(), "end_hour": 8})
+    assert response.status_code == 400 and response.json() == {"detail": "INVALID_REPORT_PERIOD"}
+
+
 def test_report_endpoint_permissions_empty_state_and_pdf(client, db, claims, frozen_clock):
     frozen_clock.now = at("18:00", day=3)
     assert client.post("/api/v1/reports/usage", params=report_params()).status_code == 403

@@ -5,7 +5,7 @@ const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 const value = (number, unit = '') => number == null ? 'Indisponible' : `${nf.format(number)}${unit}`
 const day = (date) => new Date(`${date}T12:00:00Z`).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Paris' })
 const SERIES = [
-  ['occupancy_pct', 'Occupation / temps observable', '#1E56D6'],
+  ['occupancy_pct', 'Occupation / temps observable', '#BE185D'],
   ['unreserved_pct', 'Hors réservation / temps occupé', '#BD650B'],
   ['reserved_empty_pct', 'Réservé vide / réservé observable', '#8056A5'],
 ]
@@ -65,7 +65,7 @@ export function ReportTrend({ report }) {
     })}
     <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 14 }}>
       Jour consulté · {day(report.trend[selectedIndex].date)} · couverture {value(report.trend[selectedIndex].coverage_pct, ' %')}
-      <input type="range" aria-label="Jour consulté sur la courbe" aria-valuetext={day(report.trend[selectedIndex].date)} min="0" max={report.trend.length - 1} value={selectedIndex} onChange={(event) => setSelected(Number(event.target.value))} style={{ width: '100%', minHeight: 44, accentColor: '#1E56D6' }} />
+      <input type="range" aria-label="Jour consulté sur la courbe" aria-valuetext={day(report.trend[selectedIndex].date)} min="0" max={report.trend.length - 1} value={selectedIndex} onChange={(event) => setSelected(Number(event.target.value))} style={{ width: '100%', minHeight: 44, accentColor: '#BE185D' }} />
     </label>
     <p className="muted" style={{ fontSize: 14, margin: 0 }}>Les interruptions signalent une couverture insuffisante ou l’absence de données pour calculer ce taux.</p>
   </div>

@@ -62,7 +62,8 @@ def selection_payload(rooms, actions):
             "actions": [{key: action[key] for key in ("id", "room_id", "kind")} for action in actions]}
 
 
-def compute(db, organization, frm, to, now, start_hour=9, end_hour=18, weekdays_only=True, space_ids=None):
+def compute(db, organization, frm, to, now, start_hour=9, end_hour=18, weekdays_only=True, space_ids=None,
+            *, assist_analysis=True):
     frm, to = frm.astimezone(timezone.utc), to.astimezone(timezone.utc)
     if frm >= to or any(value.second or value.microsecond for value in (frm, to)):
         raise DomainError(400, "INVALID_PERIOD")
@@ -93,8 +94,9 @@ def compute(db, organization, frm, to, now, start_hour=9, end_hour=18, weekdays_
                 sources.add(result["source_mode"])
         metrics, before = rates(current["report"]), rates(previous["report"])
         rooms.append({"id": str(space.id), "name": space.name, "capacity": space.capacity,
-                      "floor": space.floor, "equipment": space.equipment,
-                      "current": metrics, "previous": before, "reliable": reliable(metrics)})
+                      "floor": space.floor, "equipment": space.equipment, "description": space.description,
+                      "current": metrics, "previous": before, "reliable": reliable(metrics),
+                      "trend": [rates(dict(day)) for day in metrics["daily"]]})
     totals = aggregate([room["current"] for room in rooms])
     previous_totals = aggregate([room["previous"] for room in rooms])
     by_day = defaultdict(list)
@@ -112,7 +114,9 @@ def compute(db, organization, frm, to, now, start_hour=9, end_hour=18, weekdays_
     selected = candidates[:3]
     if totals["observed_min"] and candidates:
         provider_status = "not_configured"
-        if config.groq_api_key.get_secret_value().strip():
+        if not assist_analysis:
+            provider_status = "not_requested"
+        elif config.groq_api_key.get_secret_value().strip():
             provider_status = "unavailable"
             facts = {**selection_payload(rooms, candidates), "period": {"from": iso(frm), "to": iso(to)},
                      "schedule": {"start_hour": start_hour, "end_hour": end_hour, "weekdays_only": weekdays_only}}

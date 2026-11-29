@@ -124,6 +124,12 @@ function todo(d) {
   return [`${d.space?.name ?? d.id} hors ligne`, `Dernière connexion ${fmtAgo(d.last_seen_at)}.`]
 }
 
+export function formatSummaryText(text) {
+  return text.replace(/\b(\d+) minutes sur (\d+)(?= \()/g,
+    (_, occupied, observed) => `${fmtDuration(Number(occupied))} sur ${fmtDuration(Number(observed))}`)
+    .replace(/\b(\d+) minutes\b/g, (_, minutes) => fmtDuration(Number(minutes)))
+}
+
 export function PeriodSummary({ ins, loadError, period, onPeriodChange }) {
   const [generated, setGenerated] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -135,7 +141,7 @@ export function PeriodSummary({ ins, loadError, period, onPeriodChange }) {
   const provider = details?.summary?.provider_status
   const providerMessage = {
     not_configured: 'Clé Groq absente de la configuration du serveur. La synthèse disponible utilise les règles OptiSpace.',
-    unavailable: 'Groq est indisponible ou sa réponse a été rejetée. La synthèse affichée utilise les règles OptiSpace. Vous pouvez réessayer.',
+    unavailable: 'La synthèse IA n’a pas pu aboutir. Les constats calculés restent disponibles ci-dessous. Réessayez la génération ; si l’échec persiste, les indicateurs restent utilisables.',
   }[provider]
   const noShows = Array.isArray(details?.no_shows) ? details.no_shows : []
   const sub = { display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 12, borderTop: '1px solid #EEF1F5' }
@@ -154,13 +160,13 @@ export function PeriodSummary({ ins, loadError, period, onPeriodChange }) {
   }
 
   return (
-    <section className="card" aria-labelledby="syn-h" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <section className="card room-summary" aria-labelledby="syn-h" style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-        <h2 id="syn-h" style={{ fontSize: 15 }}>Synthèse de la salle</h2>
+        <h2 id="syn-h" style={{ fontSize: 18 }}>Synthèse de la salle</h2>
         {generated && hasMeasures && <span className="muted" style={{ fontSize: 12 }}>{assisted ? 'Assistée par Groq' : 'Synthèse par règles OptiSpace'}</span>}
         <Button variant="p" style={{ marginLeft: 'auto' }} disabled={!hasMeasures} busy={busy} onClick={generate}
           aria-describedby={ins && !hasMeasures ? 'summary-no-measures' : undefined}>
-          {busy ? 'Génération en cours…' : 'Générer la synthèse'}
+          {busy ? 'Génération en cours…' : provider === 'unavailable' ? 'Réessayer la synthèse' : 'Générer la synthèse'}
         </Button>
       </div>
       {!ins ? <span className="muted" style={{ fontSize: 13 }}>{loadError ? errorText(loadError) : 'Calcul des indicateurs en cours.'}</span> : <>
@@ -183,7 +189,7 @@ export function PeriodSummary({ ins, loadError, period, onPeriodChange }) {
           {providerMessage && <p role="status" style={{ margin: 0, lineHeight: 1.5, color: '#8A4A0E', fontSize: 13 }}>{providerMessage}</p>}
           {error && <p role="alert" style={{ margin: 0 }}>{errorText(error)}</p>}
           {generated ? <>
-            <p aria-live="polite" style={{ margin: 0, lineHeight: 1.65 }}>{generated.summary.text}</p>
+            <p aria-live="polite" className="room-summary-text">{formatSummaryText(generated.summary.text)}</p>
           </> : <p className="muted" style={{ margin: 0 }}>Générez une synthèse pour obtenir les constats principaux et une piste à vérifier.</p>}
           {recos.length > 0 && (
             <div style={sub}>
@@ -227,19 +233,19 @@ export function Dashboard() {
   const live = usePolling(loadLive, 5000)
   const [view, setView] = useState('analysis')
   const [picked, setPicked] = useState(null)
-  const [period, setPeriod] = useState('today')
+  const [period, setPeriod] = useState('7d')
   const spaceId = picked ?? live.data?.spaces[0]?.id
   const key = `${spaceId}|${period}`
 
   const loadInsights = useCallback(async () => {
-    if (!spaceId) return null
+    if (view !== 'live' || !spaceId) return null
     const from = fromParis(toParis(new Date(Date.now() - (PERIODS[period][1] - 1) * 864e5)).date, '00:00')
     // At least one minute after from: "Aujourd’hui" just after midnight would otherwise send from == to.
     const to = new Date(Math.max(+from + 6e4, Math.floor(Date.now() / 6e4) * 6e4))
     const q = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })
     const path = `/spaces/${spaceId}/insights`
     return { key: `${spaceId}|${period}`, ...(await api.get(`${path}?${q}`)), summaryPath: `${path}/summary?${q}` }
-  }, [spaceId, period])
+  }, [spaceId, period, view])
   // ponytail: recomputed server-side on each call, so 60 s instead of the 5 s live polling.
   const insights = usePolling(loadInsights, 60000)
 
@@ -267,6 +273,7 @@ export function Dashboard() {
   const pending = devices.filter((d) => TODO.includes(deviceState(d))).sort((a, b) => TODO.indexOf(deviceState(a)) - TODO.indexOf(deviceState(b)))
   const equipped = new Set(devices.map((d) => d.space?.id))
   const active = spaces.filter((sp) => sp.is_active !== false)
+  const selectedSpace = spaces.find((sp) => sp.id === spaceId)
   const floors = [...new Set(active.map((sp) => sp.floor))].sort((a, b) => a - b)
 
   return (
@@ -278,6 +285,12 @@ export function Dashboard() {
       </div>
       <div hidden={view !== 'analysis'}><UsageReport spaces={spaces} /></div>
       <div className="fm-live-view" hidden={view !== 'live'}>
+      {selectedSpace && <section className="card live-room-context" aria-label="Salle suivie">
+        <div><p className="report-eyebrow">Salle suivie · {floorLabel(selectedSpace.floor)}</p><h2>{selectedSpace.name}</h2>
+          <p>{selectedSpace.capacity} places · {selectedSpace.equipment.join(' · ') || 'Aucun équipement déclaré'}</p>
+          {selectedSpace.description && <p className="muted">{selectedSpace.description}</p>}
+        </div><Link to={`/admin/spaces?id=${selectedSpace.id}`} className="btn btn-s">Fiche et historique <Icon d="M5 12h14M13 6l6 6-6 6" /></Link>
+      </section>}
       {!ins ? (
         insights.error ? <EmptyState title="Indicateurs indisponibles">{errorText(insights.error)}</EmptyState> : <Loader label="Calcul des indicateurs" />
       ) : (
@@ -295,14 +308,17 @@ export function Dashboard() {
       <div className="cols-2">
         {ins ? <HourChart hourly={ins.hourly ?? []} days={PERIODS[period][1]} low={fewMeasures(ins.kpis)} /> : <span />}
         <section className="card" aria-labelledby="now-h" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h2 id="now-h" style={{ fontSize: 15 }}>En ce moment</h2>
+          <h2 id="now-h" style={{ fontSize: 18 }}>Toutes les salles, en ce moment</h2>
+          <p className="muted" style={{ margin: 0 }}>Sélectionnez une salle pour consulter ses indicateurs.</p>
           {floors.map((floor) => (
             <div key={floor} role="group" aria-label={floorLabel(floor)} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span className="muted" style={{ fontSize: 12 }}>{floorLabel(floor)}</span>
               <div className="tiles">
                 {active.filter((sp) => sp.floor === floor).map((sp) => {
                   const [tone, state] = tileOf(sp, equipped.has(sp.id))
-                  return <Link key={sp.id} to={`/admin/spaces?id=${sp.id}`} className={`tile ${tone}`}>{sp.name}<small>{state}</small></Link>
+                  return <button type="button" key={sp.id} onClick={() => setPicked(sp.id)} aria-pressed={spaceId === sp.id} className={`tile live-room-tile ${tone}`}>
+                    <strong>{sp.name}</strong><small>{sp.capacity} places · {sp.equipment.join(' · ') || 'Aucun équipement déclaré'}</small><small className="live-room-state">{state}</small>
+                  </button>
                 })}
               </div>
             </div>

@@ -7,7 +7,9 @@ import { createServer } from 'vite'
 globalThis.window = { addEventListener() {}, matchMedia() { return { matches: false } } }
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' })
 try {
-  const { PeriodSummary } = await server.ssrLoadModule('/src/pages/admin/Dashboard.jsx')
+  const { PeriodSummary, formatSummaryText } = await server.ssrLoadModule('/src/pages/admin/Dashboard.jsx')
+  assert.equal(formatSummaryText('90 minutes sur 2160 (4,2 %). 7650 minutes inconnues. 0 no-show sur 6 réservations.'),
+    '1 h 30 sur 36 h (4,2 %). 127 h 30 inconnues. 0 no-show sur 6 réservations.')
   const insights = {
     kpis: { observed_min: 0 },
     period: { from: '2026-11-17T00:00:00Z', to: '2026-11-17T10:00:00Z' },
