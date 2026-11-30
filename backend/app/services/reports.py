@@ -84,6 +84,8 @@ def compute(db, organization, frm, to, now, start_hour=9, end_hour=18, weekdays_
         spaces = [space for space in spaces if space.id in wanted]
         if {space.id for space in spaces} != wanted:
             raise DomainError(404, "SPACE_NOT_FOUND")
+    if len(spaces) > get_settings().report_max_rooms:
+        raise DomainError(400, "REPORT_ROOM_LIMIT_REACHED")
     rooms, sources = [], set()
     for space in spaces:
         current = insights.compute(db, space.id, frm, to, now, report_schedule=(start_hour, end_hour, weekdays_only))

@@ -11,6 +11,7 @@ export function ReportHistory({ revision, onOpen, disabled }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [opening, setOpening] = useState(null)
+  const [refresh, setRefresh] = useState(0)
   useEffect(() => { setPage(0) }, [revision])
   useEffect(() => {
     let cancelled = false
@@ -20,7 +21,7 @@ export function ReportHistory({ revision, onOpen, disabled }) {
       if (!cancelled) setData(result)
     }).catch((failure) => { if (!cancelled) setError(failure) })
     return () => { cancelled = true }
-  }, [page, revision])
+  }, [page, revision, refresh])
   async function open(id) {
     setOpening(id)
     setError(null)
@@ -29,7 +30,8 @@ export function ReportHistory({ revision, onOpen, disabled }) {
     finally { setOpening(null) }
   }
   return <section className="card rows report-history" aria-labelledby="report-history-heading">
-    <header><h3 id="report-history-heading">Rapports conservés</h3><p>Retrouvez les instantanés de votre entreprise et leurs décisions, sans nouvelle génération IA.</p></header>
+    <header><h3 id="report-history-heading">Rapports conservés</h3><p>Retrouvez les instantanés de votre entreprise et leurs décisions, sans nouvelle génération IA.</p>
+      <Button disabled={Boolean(opening)} onClick={() => setRefresh((value) => value + 1)}>Actualiser l’historique</Button></header>
     {error && <p role="alert">{errorText(error)}</p>}
     {!data && !error && <p role="status">Chargement de l’historique…</p>}
     {data?.items.map((item) => <div className="hl report-history-row" key={item.id}>

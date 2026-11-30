@@ -11,7 +11,7 @@ from app.database import get_db
 from app.models import AppUser
 from app.security import require_fm
 from app.schemas.report_history import DecisionInput
-from app.services import report_history, report_pdf, reports
+from app.services import generation_budget, report_history, report_pdf, reports
 
 router = APIRouter(tags=["reports"])
 
@@ -44,12 +44,13 @@ def generate_usage_report(
     db: Session = Depends(get_db),
 ):
     """A manual generation returns facts and a PDF of that same immutable response snapshot."""
-    result = reports.compute(db, user.organization, frm, to, clock.now(), start_hour, end_hour, weekdays_only, space_id)
-    result["report_id"] = str(uuid4())
-    pdf = report_pdf.render(result)
-    report_history.save(db, user, result, pdf)
-    result["pdf_base64"] = base64.b64encode(pdf).decode("ascii")
-    return result
+    with generation_budget.slot(db, user.organization):
+        result = reports.compute(db, user.organization, frm, to, clock.now(), start_hour, end_hour, weekdays_only, space_id)
+        result["report_id"] = str(uuid4())
+        pdf = report_pdf.render(result)
+        report_history.save(db, user, result, pdf)
+        result["pdf_base64"] = base64.b64encode(pdf).decode("ascii")
+        return result
 
 
 @router.get("/reports/history")

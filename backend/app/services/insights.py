@@ -48,7 +48,7 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
     space = db.get(Space, space_id)
     if space is None:
         raise DomainError(404, "SPACE_NOT_FOUND")
-    if any(t.second or t.microsecond for t in (frm, to)) or frm >= to:
+    if any(t.second or t.microsecond for t in (frm, to)) or frm >= to or to - frm > timedelta(days=94):
         raise DomainError(400, "INVALID_PERIOD")
     to = max(frm, min(to, now.replace(second=0, microsecond=0)))
 

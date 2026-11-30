@@ -12,6 +12,7 @@ from app.models.reservation import Reservation
 from app.models.space import Space
 from app.models.space_status import SpaceStatus
 from app.models.usage_report import ReportDecision, UsageReport
+from app.models.generation_budget import GenerationBudget
 
 __all__ = [
     "AbsenceEpisode",
@@ -29,4 +30,5 @@ __all__ = [
     "SpaceStatus",
     "ReportDecision",
     "UsageReport",
+    "GenerationBudget",
 ]

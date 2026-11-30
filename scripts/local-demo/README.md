@@ -94,7 +94,7 @@ La mise en page s’applique aux nouveaux rapports. Un PDF déjà généré rest
 
 ## Évaluation lisible des textes — IOT-93
 
-`make check` vérifie maintenant les huit scénarios de priorité avec `--check` (échec du processus si un scénario des règles échoue), les régressions des scripts et les quatre suites frontend, puis construit le frontend. Le build de l’image frontend exécute aussi ces suites. Les appels Groq réels restent séparés de ces vérifications reproductibles.
+`make check` vérifie maintenant les huit scénarios de priorité avec `--check` (échec du processus si un scénario des règles échoue), les régressions des scripts et les suites frontend, puis construit le frontend. Le build de l’image frontend exécute aussi ces suites. Les appels Groq réels restent séparés de ces vérifications reproductibles.
 
 ```powershell
 & ./backend/.venv/Scripts/python.exe ./scripts/local-demo/evaluate_priorities.py --output output/priorities/check --check
@@ -147,6 +147,14 @@ Depuis la racine du dépôt, créer une **nouvelle** base réservée au benchmar
 Les mesures sont locales et séquentielles sur SQLite, hors attente Groq et transport HTTP. Elles ne valident ni PostgreSQL, ni la mémoire du pod, ni des appels concurrents. Le scénario initial n'alimente pas la période précédente ; un benchmark comparatif doit l'alimenter séparément. La limite métier de 93 jours, les seuils pilotes, la disposition du dashboard et la configuration IA de staging restent à arbitrer avec le PO. Aucun changement de limite mémoire ou de déploiement n'est effectué par ce script.
 
 ## Recette AIAD à date fixe
+
+### Attente et limites — IOT-95
+
+L’écran indique le temps écoulé et propose **Arrêter d’attendre**, sans pourcentage fictif. Le dernier résultat reste disponible. Une requête ordinaire attend au plus 30 secondes ; les indicateurs du rapport 60 secondes, la synthèse 60 secondes et la génération complète 180 secondes, lecture de réponse comprise. Annuler ou atteindre ce délai arrête seulement l’attente navigateur : le serveur peut terminer, enregistrer le rapport et libérer son bail. **Actualiser l’historique** permet alors de le retrouver sans nouvelle génération ; ouvrir un ancien rapport interrompt aussi l’attente courante.
+
+La migration additive `0007` conserve les baux et quotas par entreprise en base, partagés entre processus/pods. Une seule génération manuelle rapport/synthèse par entreprise ; 409 `GENERATION_BUSY` si elle est occupée. Le quota par défaut est de 30 demandes manuelles par fenêtre d’une heure à compter de la première ; 429 `GENERATION_LIMIT_REACHED` au-delà. Une tentative échouée compte aussi. Les lectures sans IA, l’historique et les avis ne consomment pas ce quota. La libération du bail vérifie son jeton ; une interruption de processus laisse un bail qui expire, sans timer serveur.
+
+Réglages backend via `Settings` : `REPORT_MAX_ROOMS=20` (1–100), `GENERATION_MAX_PER_HOUR=30` (1–1000), `GENERATION_LEASE_SECONDS=900` (120–3600). La limite de salles produit 400 `REPORT_ROOM_LIMIT_REACHED` et invite à réduire le périmètre. Les indicateurs refusent les demandes dépassant 94 jours écoulés pour borner leurs allocations ; cette marge couvre la limite de rapport de 93 jours calendaires à travers le changement d’heure. Les formules et seuils métier sont conservés. Ces bornes opérationnelles sont à adapter après mesure de charge, pas une garantie de tenue sous PostgreSQL/CNP.
 
 ### Historique et décisions — IOT-94
 

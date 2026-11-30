@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
 import { DEVICE_STATES, deviceState, errorText, floorLabel, WARNINGS } from '../../messages.js'
 import { Link } from '../../router.jsx'
@@ -11,6 +11,7 @@ import { Loader } from '../../ui/Loader.jsx'
 import { Count } from '../../ui/motion.jsx'
 import { PageHeader } from '../../ui/Shell.jsx'
 import { UsageReport } from './UsageReport.jsx'
+import { RequestWait } from '../../ui/RequestWait.jsx'
 
 const PERIODS = { today: ['Aujourd’hui', 1], '7d': ['7 jours', 7], '30d': ['30 jours', 30] }
 const SOURCES = { simulated: 'Données simulées', real: 'Données réelles', mixed: 'Données mixtes' }
@@ -134,6 +135,8 @@ export function PeriodSummary({ ins, loadError, period, onPeriodChange }) {
   const [generated, setGenerated] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const request = useRef(null)
+  useEffect(() => () => request.current?.abort(), [])
   const assisted = generated?.summary?.mode === 'llm_assisted'
   const recos = generated?.recommendations ?? []
   const details = generated ?? ins
@@ -150,8 +153,11 @@ export function PeriodSummary({ ins, loadError, period, onPeriodChange }) {
     if (!hasMeasures || busy) return
     setBusy(true)
     setError(null)
+    const controller = new AbortController()
+    request.current = controller
     try {
-      setGenerated(await api.post(ins.summaryPath))
+      const result = await api.post(ins.summaryPath, undefined, false, { signal: controller.signal, timeoutMs: 60000 })
+      if (!controller.signal.aborted) setGenerated(result)
     } catch (error) {
       setError(error)
     } finally {
@@ -187,6 +193,7 @@ export function PeriodSummary({ ins, loadError, period, onPeriodChange }) {
           {period === '30d' && <p className="muted" style={{ margin: 0 }}>Vérifiez le boîtier de cette salle dans la liste « À traiter », ou sélectionnez une autre salle.</p>}
         </div> : <>
           {providerMessage && <p role="status" style={{ margin: 0, lineHeight: 1.5, color: '#8A4A0E', fontSize: 13 }}>{providerMessage}</p>}
+          {busy && <RequestWait onCancel={() => request.current?.abort()} />}
           {error && <p role="alert" style={{ margin: 0 }}>{errorText(error)}</p>}
           {generated ? <>
             <p aria-live="polite" className="room-summary-text">{formatSummaryText(generated.summary.text)}</p>

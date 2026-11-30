@@ -4,6 +4,7 @@ import { errorText } from '../../messages.js'
 import { fromParis, toParis } from '../../time.js'
 import { Button } from '../../ui/Button.jsx'
 import { Icon, ICONS } from '../../ui/Icon.jsx'
+import { RequestWait } from '../../ui/RequestWait.jsx'
 import { ReportResults } from './ReportResults.jsx'
 import { ReportDecisions, ReportHistory } from './ReportHistory.jsx'
 import './usageReport.css'
@@ -30,6 +31,7 @@ export function UsageReport({ spaces }) {
   const [historyRevision, setHistoryRevision] = useState(0)
   const resultsHeading = useRef(null)
   const focusResults = useRef(false)
+  const request = useRef(null)
   const rooms = spaces.filter((space) => space.type === 'meeting_room' && space.is_active !== false)
   const periodDays = filters.from && filters.to ? (Date.parse(filters.to) - Date.parse(filters.from)) / 864e5 + 1 : 0
   const valid = periodDays >= 1 && periodDays <= 93 && filters.to < today && filters.start < filters.end
@@ -38,11 +40,13 @@ export function UsageReport({ spaces }) {
   // One factual read on entry, never an automatic provider call or PDF render.
   useEffect(() => {
     let cancelled = false
-    api.get(queryFor(filters)).then((next) => {
-      if (!cancelled) { setReport(next); setGeneratedFilters({ ...filters }) }
-    }).catch((failure) => { if (!cancelled) setError(failure) })
-      .finally(() => { if (!cancelled) setBusy(null) })
-    return () => { cancelled = true }
+    const controller = new AbortController()
+    request.current = controller
+    api.get(queryFor(filters), { signal: controller.signal, timeoutMs: 60000 }).then((next) => {
+      if (!cancelled && request.current === controller) { setReport(next); setGeneratedFilters({ ...filters }) }
+    }).catch((failure) => { if (!cancelled && request.current === controller) setError(failure) })
+      .finally(() => { if (!cancelled && request.current === controller) setBusy(null) })
+    return () => { cancelled = true; controller.abort(); request.current?.abort() }
   }, [])
 
   useEffect(() => {
@@ -63,17 +67,26 @@ export function UsageReport({ spaces }) {
     if (!valid || busy) return
     setBusy(kind)
     setError(null)
+    const controller = new AbortController()
+    request.current = controller
     try {
-      const next = await api[kind === 'report' ? 'post' : 'get'](queryFor(filters))
+      const options = { signal: controller.signal, timeoutMs: kind === 'report' ? 180000 : 60000 }
+      const next = kind === 'report'
+        ? await api.post(queryFor(filters), undefined, false, options)
+        : await api.get(queryFor(filters), options)
+      if (controller.signal.aborted) return
       setGeneratedFilters({ ...filters })
       focusResults.current = true
       setReport(next)
       if (kind === 'report') setHistoryRevision((value) => value + 1)
-    } catch (failure) { setError(failure) }
-    finally { setBusy(null) }
+    } catch (failure) { if (request.current === controller) setError(failure) }
+    finally { if (request.current === controller) setBusy(null) }
   }
 
   function openSaved(next) {
+    request.current?.abort()
+    request.current = null
+    setBusy(null)
     const savedFilters = { from: toParis(new Date(next.period.from)).date,
       to: toParis(new Date(Date.parse(next.period.to) - 1)).date,
       start: next.schedule.start_hour, end: next.schedule.end_hour, weekdays: next.schedule.weekdays_only,
@@ -141,10 +154,9 @@ export function UsageReport({ spaces }) {
     </form>
     {error && <p role="alert" className="report-error report-message">{error.code === 'INVALID_REPORT_PERIOD' ? 'Choisissez une période de 1 à 93 jours et une plage horaire valide.' : errorText(error)}{report && ' Le dernier résultat reste disponible ci-dessous.'}</p>}
     {dirty && <p role="status" className="report-notice report-message">Filtres modifiés. Actualisez les indicateurs ou générez un rapport pour les appliquer. Le résultat affiché et son éventuel PDF conservent leur période d’origine.</p>}
-    {busy && <div role="status" className="report-message report-loading"><strong>{busy === 'report' ? 'Votre rapport se prépare…' : 'Calcul des usages de vos salles…'}</strong>
-      <span>{busy === 'report' ? 'Analyse des mesures, recommandations de l’IA et préparation du PDF. Les indicateurs restent consultables.' : 'Réservations, présence et qualité des mesures. Aucun appel à l’IA.'}</span></div>}
+    {busy && <RequestWait key={busy} report={busy === 'report'} onCancel={() => request.current?.abort()} />}
     {report && <ReportResults key={`result-${report.report_id ?? report.data_revision}`} report={report} headingRef={resultsHeading}
       retry={!dirty && valid && !busy ? (event) => load('report', event) : null} />}
     {report?.report_id && <ReportDecisions key={`decisions-${report.report_id}`} report={report} />}
-  </section><ReportHistory revision={historyRevision} onOpen={openSaved} disabled={Boolean(busy)} /></>
+  </section><ReportHistory revision={historyRevision} onOpen={openSaved} /></>
 }

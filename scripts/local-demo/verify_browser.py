@@ -167,11 +167,28 @@ def main():
             section.get_by_role('tab', name='Comparer les salles', exact=True).click()
             expect(section.get_by_role('table')).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "Room view overflows"
+            # Cancel the wait, not the server job; recover the eventual snapshot via history.
+            before = {item['id'] for item in context.request.get('http://127.0.0.1:5310/api/v1/reports/history?limit=50').json()['items']}
+            section.get_by_role('button', name='Générer le rapport IA', exact=True).click()
+            section.get_by_role('button', name='Arrêter d’attendre', exact=True).click()
+            expect(section.get_by_role('alert')).to_contain_text('Vous avez arrêté d’attendre')
+            expect(section.get_by_role('button', name='Télécharger le PDF', exact=True)).to_be_visible()
+            for _ in range(40):
+                current = context.request.get('http://127.0.0.1:5310/api/v1/reports/history?limit=50').json()['items']
+                if any(item['id'] not in before for item in current):
+                    break
+                time.sleep(.5)
+            else:
+                raise AssertionError('Cancelled wait did not leave a completed report in history')
+            page.get_by_role('button', name='Actualiser l’historique').click()
+            page.locator('.report-history-row').first.get_by_role('button', name='Ouvrir le rapport').click()
+            expect(section.get_by_role('link', name='Télécharger le PDF conservé')).to_be_visible()
             assert not errors, errors
             browser.close()
         (output / "browser-results.json").write_text(json.dumps({"passed": True, "channel": args.channel,
-            "pdf_matches_response_bytes": True, "page_errors": errors, "reports": reports}, ensure_ascii=False, indent=2), encoding="utf-8")
-        print("Browser PASS: filters, loading, actions, downloaded PDF bytes, partial coverage, no data, invalid period, mobile, no page errors.")
+            "pdf_matches_response_bytes": True, "decisions_survive_reload": True,
+            "cancelled_wait_recovers_report": True, "page_errors": errors, "reports": reports}, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("Browser PASS: history, decisions, cancelled wait recovery, PDF bytes, filters, coverage, empty/invalid states, mobile, no page errors.")
     finally:
         for process in reversed(processes):
             if process.poll() is None:

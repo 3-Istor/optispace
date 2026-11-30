@@ -26,6 +26,11 @@ const ERRORS = {
 
 // Text for an ApiError (or anything thrown); unknown codes get a generic message.
 export const errorText = (error) => ({ REPORT_NOT_FOUND: 'Ce rapport est introuvable ou inaccessible.',
+  GENERATION_BUSY: 'Un calcul est déjà en cours pour votre entreprise. Attendez sa fin ; les rapports conservés restent accessibles.',
+  GENERATION_LIMIT_REACHED: 'La limite horaire de générations est atteinte. Réessayez après le renouvellement du quota ; les rapports conservés restent accessibles.',
+  REPORT_ROOM_LIMIT_REACHED: 'Ce périmètre contient trop de salles pour une seule analyse. Sélectionnez une salle ou contactez votre administrateur.',
+  TIMEOUT: 'Le délai d’attente est dépassé. Le serveur peut encore terminer le traitement. Pour un rapport, consultez l’historique avant de relancer.',
+  CANCELLED: 'Vous avez arrêté d’attendre. Le traitement serveur peut continuer. Un rapport terminé reste accessible dans l’historique.',
   INVALID_REPORT_ACTION: 'Cette proposition ne fait pas partie du rapport conservé.' })[error?.code] ?? ERRORS[error?.code] ?? 'Une erreur est survenue. Réessayez dans quelques instants.'
 
 // GET /spaces/{id}/insights `warnings` codes; Dashboard.jsx shows unknown ones as is.
