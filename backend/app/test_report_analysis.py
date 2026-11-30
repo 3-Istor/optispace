@@ -9,6 +9,8 @@ import pytest
 from app.models import Reservation
 from app.models.enums import SpaceType
 from app.services import groq, report_pdf
+from app.schemas.report_analysis import ReportAnalysis
+from app.services.report_analysis import supported_language
 from app.test_insights import j01
 from app.test_reports import report_params
 from app.testkit import at, make_space
@@ -26,8 +28,20 @@ def authored(action_id="room:COVERAGE"):
             "caution": "Les périodes inconnues ne permettent pas de conclure que la salle était vide."}
 
 
+@pytest.mark.parametrize("step", [
+    "Examiner la durée réservée vide avant de tester un rappel.",
+    "Comparer le délai avant première présence sur les mêmes horaires.",
+    "Vérifier les plages inconnues du capteur existant.",
+])
+def test_business_language_guard_keeps_supported_investigations(step):
+    content = authored()
+    content["recommendations"][0]["steps"] = [step]
+    assert supported_language(ReportAnalysis.model_validate(content))
+
+
 @pytest.mark.parametrize("case", ["valid", "unknown_ref", "unselected_ref", "duplicate_ref", "number", "html",
-                                  "url", "blank", "long", "extra_step", "extra_nested", "truncated", "missing"])
+                                  "url", "blank", "long", "extra_step", "extra_nested", "truncated", "missing",
+                                  "lateness", "extra_sensor", "entry_log", "booking_count", "duration_policy", "reallocation", "hardware_reliability"])
 def test_analysis_guards_and_provider_trace(settings_env, monkeypatch, case):
     settings_env(GROQ_API_KEY="test-key", GROQ_MODEL="test-model")
     content = authored()
@@ -53,6 +67,17 @@ def test_analysis_guards_and_provider_trace(settings_env, monkeypatch, case):
         content["recommendations"][0]["execute"] = True
     if case == "missing":
         del content["caution"]
+    unsupported = {
+        "lateness": "Les personnes présentent un léger retard.",
+        "extra_sensor": "Positionner temporairement un capteur supplémentaire à l’entrée.",
+        "entry_log": "Examiner les logs d’entrée pour détecter les arrivées.",
+        "booking_count": "Le pourcentage élevé de réservations vides demande une vérification.",
+        "duration_policy": "Faire un test en limitant la durée des réservations.",
+        "reallocation": "Tester une réallocation partielle des créneaux vers d’autres espaces.",
+        "hardware_reliability": "Le dispositif de mesure est fiable, ce qui rend ce signal pertinent.",
+    }
+    if case in unsupported:
+        content["recommendations"][0]["steps"] = [unsupported[case]]
     calls = []
 
     def post(url, *, headers, json: dict, timeout):

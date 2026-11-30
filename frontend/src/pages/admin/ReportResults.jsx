@@ -33,7 +33,7 @@ function download(report) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function ActionList({ actions, ranked = false, analysis, providerName, rooms = [] }) {
+export function ActionList({ actions, ranked = false, analysis, providerName, rooms = [], expandFirst = false, idPrefix = 'report' }) {
   const authored = new Map((analysis?.recommendations ?? []).map((item) => [item.action_id, item]))
   return <ol className="report-actions">
     {actions.map((action, index) => {
@@ -46,8 +46,8 @@ function ActionList({ actions, ranked = false, analysis, providerName, rooms = [
         UNDERUSE: ['occupancy_pct', 'd’occupation mesurée', ' %'],
         ARRIVAL: ['arrival_avg_min', 'avant la première présence', ' min'],
       }[action.kind]
-      return <li className="hl report-action" key={action.id} id={ranked ? `report-action-${index}` : undefined}>
-      <details className="report-action-detail">
+      return <li className="hl report-action" key={action.id} id={ranked ? `${idPrefix}-action-${index}` : undefined}>
+      <details className="report-action-detail" open={expandFirst && index === 0 ? true : undefined}>
         <summary>
           {ranked && <span className="report-priority" aria-label={`Priorité ${index + 1}`}>{String(index + 1).padStart(2, '0')}</span>}
           <span className="report-action-intro">

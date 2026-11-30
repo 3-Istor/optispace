@@ -311,6 +311,48 @@
 .room-summary { font-size: .9375rem; }
 .room-summary .btn, .room-summary .input { min-height: 44px; height: auto; }
 .room-summary-text { margin: 0; font-size: 1rem; line-height: 1.7; color: #34445b; }
+.room-analysis { padding: 24px; }
+.room-analysis-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.room-analysis-heading h2 { font-size: 1.5rem; letter-spacing: -.025em; }
+.room-analysis-heading p { margin: .4rem 0; color: #52627a; }
+.room-analysis-heading .report-eyebrow { color: #831843; font-size: .75rem; }
+.room-analysis-heading > .btn { flex: none; }
+.room-analysis-purpose, .room-analysis-period { font-size: .8125rem; color: #52627a; line-height: 1.6; }
+.room-analysis-purpose { margin: .5rem 0 1.25rem; }
+.room-analysis-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding-bottom: 20px; border-bottom: 1px solid #e4e8ee; }
+.room-analysis-filters .field { gap: 6px; font-size: .8125rem; }
+.room-analysis-filters .input { min-width: 95px; }
+.room-analysis-filters > .muted { align-self: center; font-size: .75rem; }
+.room-analysis-filters > .btn { margin-left: auto; }
+.room-analysis-period > span { display: block; }
+.room-analysis-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; margin: 24px 0 12px; }
+.room-analysis-metrics dt { font-size: .8125rem; color: #52627a; }
+.room-analysis-metrics dd { margin: .6rem 0 0; font-size: .8125rem; line-height: 1.5; color: #52627a; }
+.room-analysis-metrics .num { color: #17263c; font-size: 1.8rem; letter-spacing: -.025em; }
+.room-analysis-metrics > div:first-child .num { color: #831843; }
+.room-analysis-coverage { color: #52627a; font-size: .8125rem; line-height: 1.6; }
+.room-analysis-conclusion { border-top: 1px solid #e4e8ee; padding-top: 24px; margin-top: 24px; }
+.room-analysis h3 { font-size: 1.0625rem; line-height: 1.5; }
+.room-analysis-conclusion h3:focus { outline: none; }
+.room-analysis-conclusion p, .room-analysis-empty p { line-height: 1.6; }
+.room-analysis-caution, .room-analysis-limit { color: #52627a; font-size: .8125rem; line-height: 1.6; }
+.room-analysis-days { margin-top: 24px; }
+.room-analysis-days > p { font-size: .8125rem; margin: .3rem 0 1rem; }
+.room-analysis-days ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 12px 32px; }
+.room-analysis-days li { display: flex; align-items: baseline; gap: 12px; font-size: .875rem; }
+.room-analysis-days strong { font-weight: 600; }
+.room-analysis .report-action:first-child { border-top: 1px solid #e4e8ee; }
+.room-analysis .report-action { margin-top: 16px; }
+.room-analysis .report-action-body { padding-bottom: 0; }
+.room-analysis .report-message { padding: 16px 0; }
+.room-analysis-empty { padding: 24px 0 0; }
+@media (max-width: 720px) {
+  .room-analysis { padding: 20px; }
+  .room-analysis-heading { flex-wrap: wrap; gap: 12px; }
+  .room-analysis-heading > .btn { width: 100%; }
+  .room-analysis-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .room-analysis-filters > .btn { margin-left: 0; }
+}
 @media (max-width: 1100px) {
   .room-comparison-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .room-detail-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

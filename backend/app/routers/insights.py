@@ -8,7 +8,7 @@ from app import clock
 from app.database import get_db
 from app.models import AppUser
 from app.security import member, require_fm
-from app.services import booking, generation_budget, insights
+from app.services import booking, generation_budget, insights, reports
 
 router = APIRouter(tags=["insights"], dependencies=[Depends(member)])
 
@@ -40,3 +40,38 @@ def generate_summary(
     booking.space_in(db, space_id, user.organization)
     with generation_budget.slot(db, user.organization):
         return insights.compute(db, space_id, frm, to, clock.now(), assist_summary=True)
+
+
+@router.get("/spaces/{space_id}/insights/analysis")
+def read_room_analysis(
+    space_id: UUID,
+    frm: AwareDatetime = Query(alias="from"),
+    to: AwareDatetime = Query(),
+    start_hour: int = Query(default=9, ge=0, le=23),
+    end_hour: int = Query(default=18, ge=1, le=24),
+    weekdays_only: bool = True,
+    user: AppUser = Depends(require_fm),
+    db: Session = Depends(get_db),
+):
+    """Read scheduled usage facts and rule priorities, without AI, PDF or a generation quota."""
+    space = booking.space_in(db, space_id, user.organization)
+    return reports.compute(db, user.organization, frm, to, clock.now(), start_hour, end_hour,
+                           weekdays_only, assist_analysis=False, single_space=space)
+
+
+@router.post("/spaces/{space_id}/insights/analysis")
+def generate_room_analysis(
+    space_id: UUID,
+    frm: AwareDatetime = Query(alias="from"),
+    to: AwareDatetime = Query(),
+    start_hour: int = Query(default=9, ge=0, le=23),
+    end_hour: int = Query(default=18, ge=1, le=24),
+    weekdays_only: bool = True,
+    user: AppUser = Depends(require_fm),
+    db: Session = Depends(get_db),
+):
+    """Explain a room's eligible priorities; never render a PDF or execute an action."""
+    space = booking.space_in(db, space_id, user.organization)
+    with generation_budget.slot(db, user.organization):
+        return reports.compute(db, user.organization, frm, to, clock.now(), start_hour, end_hour,
+                               weekdays_only, single_space=space)

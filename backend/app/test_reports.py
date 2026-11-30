@@ -173,10 +173,10 @@ def test_report_groq_selection_is_bounded_and_single_call(client, db, claims, fr
         assert report["analysis"] is None and report["summary"]["generation"] is None
     else:
         assert report["analysis"]["overview"].startswith("La qualité des mesures")
-        assert report["summary"]["generation"]["prompt_version"] == "fm-analysis-4"
+        assert report["summary"]["generation"]["prompt_version"] == "fm-analysis-8"
     payload = json_module.loads(calls[0]["messages"][1]["content"])
     assert set(payload) == {"period", "schedule", "rooms", "actions"}
-    assert set(payload["rooms"][0]) == {"id", "kpis", "reliable"}
+    assert set(payload["rooms"][0]) == {"id", "kpis", "sample_sufficient"}
     assert set(payload["actions"][0]) == {"id", "room_id", "kind"}
     assert "name" not in payload["rooms"][0]
     assert "daily" not in payload["rooms"][0]["kpis"]

@@ -1,20 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { api } from '../../api.js'
-import { DEVICE_STATES, deviceState, errorText, floorLabel, WARNINGS } from '../../messages.js'
+import { DEVICE_STATES, deviceState, errorText, floorLabel } from '../../messages.js'
 import { Link } from '../../router.jsx'
-import { dayLabel, fmtAgo, fmtDuration, fmtLongDay, fmtTime, fromParis, toParis } from '../../time.js'
+import { fmtAgo, fmtDuration, fmtTime, fromParis, toParis } from '../../time.js'
 import { usePolling } from '../../usePolling.js'
-import { Button } from '../../ui/Button.jsx'
 import { EmptyState } from '../../ui/EmptyState.jsx'
 import { Icon, ICONS } from '../../ui/Icon.jsx'
 import { Loader } from '../../ui/Loader.jsx'
 import { Count } from '../../ui/motion.jsx'
 import { PageHeader } from '../../ui/Shell.jsx'
 import { UsageReport } from './UsageReport.jsx'
-import { RequestWait } from '../../ui/RequestWait.jsx'
+import { RoomAnalysis } from './RoomAnalysis.jsx'
 
 const PERIODS = { today: ['Aujourd’hui', 1], '7d': ['7 jours', 7], '30d': ['30 jours', 30] }
-const SOURCES = { simulated: 'Données simulées', real: 'Données réelles', mixed: 'Données mixtes' }
 const TODO = ['new', 'offline', 'sealed']
 const byName = (a, b) => a.name.localeCompare(b.name, 'fr')
 
@@ -28,7 +26,6 @@ const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 const pct = (v) => `${nf.format(v)} %`
 const dur = (v) => fmtDuration(Math.round(v))
 const s = (k) => (k > 1 ? 's' : '')
-const text = (x) => (typeof x === 'string' ? x : x?.text ?? x?.message ?? '')
 
 // Below this share of measured minutes a rate says more about the gaps than about the room.
 const MIN_COVERAGE = 25
@@ -52,9 +49,9 @@ function kpiTiles(k) {
       k.releases_succeeded || k.releases_failed
         ? `${k.releases_succeeded} libération${s(k.releases_succeeded)}${k.releases_failed ? `, ${k.releases_failed} échouée${s(k.releases_failed)}` : ''}`
         : 'aucune libération'],
-    ['Fiabilité des mesures', low ? FEW : <Count value={k.coverage_pct} format={pct} />,
+    ['Couverture du capteur', low ? FEW : <Count value={k.coverage_pct} format={pct} />,
       low ? `${fmtDuration(k.observed_min)} mesurées sur ${fmtDuration(k.period_min)}`
-        : k.unknown_min ? `de la période couverte · ${fmtDuration(k.unknown_min)} sans mesure` : 'toute la période est couverte'],
+        : k.unknown_min ? `période entière, nuits et week-ends compris · ${fmtDuration(k.unknown_min)} sans mesure` : 'toute la période est couverte'],
   ]
 }
 
@@ -125,115 +122,6 @@ function todo(d) {
   return [`${d.space?.name ?? d.id} hors ligne`, `Dernière connexion ${fmtAgo(d.last_seen_at)}.`]
 }
 
-export function formatSummaryText(text) {
-  return text.replace(/\b(\d+) minutes sur (\d+)(?= \()/g,
-    (_, occupied, observed) => `${fmtDuration(Number(occupied))} sur ${fmtDuration(Number(observed))}`)
-    .replace(/\b(\d+) minutes\b/g, (_, minutes) => fmtDuration(Number(minutes)))
-}
-
-export function PeriodSummary({ ins, loadError, period, onPeriodChange }) {
-  const [generated, setGenerated] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-  const request = useRef(null)
-  useEffect(() => () => request.current?.abort(), [])
-  const assisted = generated?.summary?.mode === 'llm_assisted'
-  const recos = generated?.recommendations ?? []
-  const details = generated ?? ins
-  const hasMeasures = ins?.kpis.observed_min > 0
-  const provider = details?.summary?.provider_status
-  const providerMessage = {
-    not_configured: 'Clé Groq absente de la configuration du serveur. La synthèse disponible utilise les règles OptiSpace.',
-    unavailable: 'La synthèse IA n’a pas pu aboutir. Les constats calculés restent disponibles ci-dessous. Réessayez la génération ; si l’échec persiste, les indicateurs restent utilisables.',
-  }[provider]
-  const noShows = Array.isArray(details?.no_shows) ? details.no_shows : []
-  const sub = { display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 12, borderTop: '1px solid #EEF1F5' }
-
-  async function generate() {
-    if (!hasMeasures || busy) return
-    setBusy(true)
-    setError(null)
-    const controller = new AbortController()
-    request.current = controller
-    try {
-      const result = await api.post(ins.summaryPath, undefined, false, { signal: controller.signal, timeoutMs: 60000 })
-      if (!controller.signal.aborted) setGenerated(result)
-    } catch (error) {
-      setError(error)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <section className="card room-summary" aria-labelledby="syn-h" style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-        <h2 id="syn-h" style={{ fontSize: 18 }}>Synthèse de la salle</h2>
-        {generated && hasMeasures && <span className="muted" style={{ fontSize: 12 }}>{assisted ? 'Assistée par Groq' : 'Synthèse par règles OptiSpace'}</span>}
-        <Button variant="p" style={{ marginLeft: 'auto' }} disabled={!hasMeasures} busy={busy} onClick={generate}
-          aria-describedby={ins && !hasMeasures ? 'summary-no-measures' : undefined}>
-          {busy ? 'Génération en cours…' : provider === 'unavailable' ? 'Réessayer la synthèse' : 'Générer la synthèse'}
-        </Button>
-      </div>
-      {!ins ? <span className="muted" style={{ fontSize: 13 }}>{loadError ? errorText(loadError) : 'Calcul des indicateurs en cours.'}</span> : <>
-        <label style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, fontSize: 13 }}>
-          Période analysée
-          <select className="input" aria-label="Période de la synthèse" value={period} onChange={(event) => onPeriodChange(event.target.value)}>
-            {Object.entries(PERIODS).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
-          </select>
-        </label>
-        <span className="muted" style={{ fontSize: 12 }}>
-          Du {fmtLongDay(details.period.from).toLowerCase()} à {fmtTime(details.period.from)} au {fmtLongDay(details.period.to).toLowerCase()} à {fmtTime(details.period.to)}
-          {details.source_mode && ` · ${SOURCES[details.source_mode] ?? details.source_mode}`}
-        </span>
-        {!hasMeasures ? <div role="status" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10 }}>
-          <p id="summary-no-measures" style={{ margin: 0, lineHeight: 1.6 }}>Aucune mesure de présence disponible sur cette période. La génération est désactivée tant qu’aucune observation n’est disponible.</p>
-          {period === 'today' && <Button onClick={() => onPeriodChange('7d')}>Consulter les 7 derniers jours</Button>}
-          {period === '7d' && <Button onClick={() => onPeriodChange('30d')}>Consulter les 30 derniers jours</Button>}
-          {period === '30d' && <p className="muted" style={{ margin: 0 }}>Vérifiez le boîtier de cette salle dans la liste « À traiter », ou sélectionnez une autre salle.</p>}
-        </div> : <>
-          {providerMessage && <p role="status" style={{ margin: 0, lineHeight: 1.5, color: '#8A4A0E', fontSize: 13 }}>{providerMessage}</p>}
-          {busy && <RequestWait onCancel={() => request.current?.abort()} />}
-          {error && <p role="alert" style={{ margin: 0 }}>{errorText(error)}</p>}
-          {generated ? <>
-            <p aria-live="polite" className="room-summary-text">{formatSummaryText(generated.summary.text)}</p>
-          </> : <p className="muted" style={{ margin: 0 }}>Générez une synthèse pour obtenir les constats principaux et une piste à vérifier.</p>}
-          {recos.length > 0 && (
-            <div style={sub}>
-              <span className="lbl">À vérifier</span>
-              <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6, lineHeight: 1.5 }}>
-                {recos.map((r, i) => <li key={i}>{r?.title ? <><strong style={{ fontWeight: 600 }}>{r.title}</strong>{r.text && ` · ${r.text}`}</> : text(r)}</li>)}
-              </ul>
-            </div>
-          )}
-          {noShows.length > 0 && (
-            <div style={sub}>
-              <span className="lbl">Réservations sans personne</span>
-              <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }} className="num">
-                {noShows.map((r, i) => (
-                  <li key={r.reservation_id ?? i}>
-                    {r.start_at ? `${dayLabel(r.start_at).toLowerCase()}, ${fmtTime(r.start_at)} à ${fmtTime(r.end_at)}` : text(r)}
-                    {r.start_at && (r.released_at ? `, libérée à ${fmtTime(r.released_at)}` : ', non libérée')}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {details.warnings?.length > 0 && (
-            <ul aria-label="Avertissements" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {details.warnings.map((w, i) => (
-                <li key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 6, color: '#8A4A0E', fontSize: 12, lineHeight: 1.45 }}>
-                  <Icon d={ICONS.warn} size={14} style={{ color: '#D9771F', flex: 'none', marginTop: 1 }} />{WARNINGS[w] ?? text(w)}
-                </li>
-              ))}
-            </ul>
-          )}
-        </>}
-      </>}
-    </section>
-  )
-}
-
 // Figures first, then the hourly chart and the live state, then the written summary. The figures come from
 // GET /spaces/{id}/insights; only the coverage guard and the reserved-and-used rate are worked out here.
 export function Dashboard() {
@@ -251,7 +139,7 @@ export function Dashboard() {
     const to = new Date(Math.max(+from + 6e4, Math.floor(Date.now() / 6e4) * 6e4))
     const q = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })
     const path = `/spaces/${spaceId}/insights`
-    return { key: `${spaceId}|${period}`, ...(await api.get(`${path}?${q}`)), summaryPath: `${path}/summary?${q}` }
+    return { key: `${spaceId}|${period}`, ...(await api.get(`${path}?${q}`)), analysisPath: `${path}/analysis` }
   }, [spaceId, period, view])
   // ponytail: recomputed server-side on each call, so 60 s instead of the 5 s live polling.
   const insights = usePolling(loadInsights, 60000)
@@ -334,8 +222,7 @@ export function Dashboard() {
         </section>
       </div>
 
-      <div className="cols-2">
-        <PeriodSummary key={key} ins={ins} loadError={insights.error} period={period} onPeriodChange={setPeriod} />
+      <RoomAnalysis key={key} ins={ins} loadError={insights.error} period={period} onPeriodChange={setPeriod} />
         <section className="card" aria-labelledby="todo-h" style={{ padding: '8px 0' }}>
           <h2 id="todo-h" style={{ fontSize: 15, padding: '12px 18px 6px' }}>À traiter</h2>
           {pending.length ? (
@@ -358,7 +245,6 @@ export function Dashboard() {
             </ul>
           ) : <p className="muted" style={{ margin: 0, padding: '4px 18px 14px', fontSize: 13, lineHeight: 1.5 }}>Rien à traiter : tous les boîtiers sont affectés, descellés et en ligne.</p>}
         </section>
-      </div>
       </div>
     </>
   )

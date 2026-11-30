@@ -14,7 +14,7 @@ from app.errors import DomainError
 from app.models import Space
 from app.models.enums import SpaceType
 from app.services import groq, insights
-from app.services.report_analysis import REPORT_PROMPT_VERSION
+from app.services.report_analysis import REPORT_LANGUAGE_GUARD_VERSION, REPORT_PROMPT_VERSION
 from app.services.notifications import iso
 
 PARIS = ZoneInfo("Europe/Paris")
@@ -58,25 +58,35 @@ def selection_payload(rooms, actions):
     metrics = (*COUNTERS, "coverage_pct", "occupancy_pct", "unreserved_pct", "reserved_empty_pct",
                "arrival_avg_min", "arrival_median_min", "arrival_sample_count")
     return {"rooms": [{"id": room["id"], "kpis": {key: room["current"][key] for key in metrics},
-                       "reliable": room["reliable"]} for room in rooms],
+                       "sample_sufficient": room["reliable"]} for room in rooms],
             "actions": [{key: action[key] for key in ("id", "room_id", "kind")} for action in actions]}
 
 
 def compute(db, organization, frm, to, now, start_hour=9, end_hour=18, weekdays_only=True, space_ids=None,
-            *, assist_analysis=True):
+            *, assist_analysis=True, single_space: Space | None = None):
+    """Shared facts and analysis; a single-space scope also supports booths and an elapsed day."""
+    if single_space is not None and single_space.organization != organization:
+        raise DomainError(404, "SPACE_NOT_FOUND")
     frm, to = frm.astimezone(timezone.utc), to.astimezone(timezone.utc)
     if frm >= to or any(value.second or value.microsecond for value in (frm, to)):
         raise DomainError(400, "INVALID_PERIOD")
     days = (to.astimezone(PARIS).date() - frm.astimezone(PARIS).date()).days
-    if not 1 <= days <= 93 or not 0 <= start_hour < end_hour <= 24:
+    if not (0 if single_space is not None else 1) <= days <= 93 or not 0 <= start_hour < end_hour <= 24:
         raise DomainError(400, "INVALID_REPORT_PERIOD")
     to = min(to, now.replace(second=0, microsecond=0))
     if to <= frm:
         raise DomainError(400, "INVALID_PERIOD")
+    if single_space is not None:
+        # Include the partial final Paris day in the shift. Otherwise yesterday's
+        # comparison can overlap today's interval by the elapsed hours.
+        local_to = to.astimezone(PARIS)
+        days = max(1, (local_to.date() - frm.astimezone(PARIS).date()).days + bool(local_to.hour or local_to.minute))
+        if days > 93:
+            raise DomainError(400, "INVALID_REPORT_PERIOD")
     # Calendar-day shift preserves the same Paris working hours across DST transitions.
     previous_to = (to.astimezone(PARIS) - timedelta(days=days)).astimezone(timezone.utc)
     previous_from = (frm.astimezone(PARIS) - timedelta(days=days)).astimezone(frm.tzinfo)
-    spaces = list(db.scalars(select(Space).where(
+    spaces = [single_space] if single_space is not None else list(db.scalars(select(Space).where(
         Space.organization == organization, Space.is_active.is_(True), Space.type == SpaceType.MEETING_ROOM,
     ).order_by(Space.name)))
     if space_ids:
@@ -110,19 +120,22 @@ def compute(db, organization, frm, to, now, start_hour=9, end_hour=18, weekdays_
         values = {key: sum(row[key] for row in rows) for key in rows[0] if key != "date"}
         trend.append({"date": day, **rates(values)})
     candidates = _actions(rooms)
+    # A room view deepens its main issue; the full report can compare three priorities.
+    analysis_candidates = candidates[:1] if single_space is not None else candidates
     config = get_settings()
     mode, provider_status, model_version = "template_fallback", "insufficient_data", None
     analysis, generation = None, None
-    selected = candidates[:3]
+    baseline = analysis_candidates[:3]
+    selected = baseline
     if totals["observed_min"] and candidates:
         provider_status = "not_configured"
         if not assist_analysis:
             provider_status = "not_requested"
         elif config.groq_api_key.get_secret_value().strip():
             provider_status = "unavailable"
-            facts = {**selection_payload(rooms, candidates), "period": {"from": iso(frm), "to": iso(to)},
+            facts = {**selection_payload(rooms, analysis_candidates), "period": {"from": iso(frm), "to": iso(to)},
                      "schedule": {"start_hour": start_hour, "end_hour": end_hour, "weekdays_only": weekdays_only}}
-            choice = groq.analyze_report(facts, [action["id"] for action in candidates])
+            choice = groq.analyze_report(facts, [action["id"] for action in analysis_candidates])
             if choice:
                 authored, response = choice
                 model_version = response.model_version
@@ -148,11 +161,12 @@ def compute(db, organization, frm, to, now, start_hour=9, end_hour=18, weekdays_
         "source_mode": next(iter(sources)) if len(sources) == 1 else "mixed" if sources else None,
         "rooms": rooms, "totals": totals, "previous_totals": previous_totals,
         "comparison": comparison, "trend": trend, "recommendations": selected, "eligible_actions": candidates,
-        "baseline_recommendations": candidates[:3], "analysis": analysis,
+        "baseline_recommendations": baseline, "analysis": analysis,
         "measurement_warnings": [action for action in candidates if action["kind"] == "COVERAGE"],
         "summary": {"mode": mode, "provider": "groq", "provider_status": provider_status, "model_version": model_version,
                     "prompt_version": REPORT_PROMPT_VERSION,
-                    "generation": generation, "selection_changed": [a["id"] for a in selected] != [a["id"] for a in candidates[:3]]},
+                    "language_guard_version": REPORT_LANGUAGE_GUARD_VERSION,
+                    "generation": generation, "selection_changed": [a["id"] for a in selected] != [a["id"] for a in baseline]},
         "limitations": [
             "La présence est binaire et ne mesure pas le nombre de participants.",
             "Le délai décrit la première présence détectée. Le capteur ne reconnaît pas le réservant.",
@@ -160,6 +174,10 @@ def compute(db, organization, frm, to, now, start_hour=9, end_hour=18, weekdays_
             "Les variations décrivent les périodes observées. L’effet causal d’une action demande une évaluation dédiée.",
         ],
     }
+    if single_space is not None:
+        # Continuous sensor coverage is distinct from business-hour usage coverage.
+        report["calendar_coverage"] = {key: current["kpis"][key] for key in
+                                       ("period_min", "observed_min", "unknown_min", "coverage_pct")}
     # Stable facts identity from IOT-86, independent of generation time and model choice.
     facts = {key: report[key] for key in ("period", "previous_period", "schedule", "rules_version",
                                          "rules", "rooms", "source_mode")}
@@ -181,10 +199,13 @@ def _actions(rooms):
     for room in rooms:
         k = room["current"]
         if not room["reliable"]:
-            add(room, "COVERAGE", "Rétablir une mesure exploitable",
+            short_sample = (k["coverage_pct"] or 0) >= RULES["coverage_pct"]
+            add(room, "COVERAGE", "Élargir la période d’observation" if short_sample else "Rétablir une mesure exploitable",
                 f"{k['observed_min']} minutes observées sur {k['period_min']} minutes du périmètre.",
-                "Vérifier le boîtier et les plages sans mesure avant une décision d’aménagement.",
-                "Recalculer la couverture sur les mêmes horaires après vérification.", 0)
+                "Choisir une période plus longue sur les mêmes horaires avant de conclure sur les usages." if short_sample
+                else "Vérifier le boîtier et les plages sans mesure avant une décision d’aménagement.",
+                "Atteindre une durée d’observation suffisante en conservant une bonne couverture des horaires." if short_sample
+                else "Recalculer la couverture sur les mêmes horaires après vérification.", 0)
             continue
         if (k["unreserved_pct"] or 0) >= RULES["unreserved_pct"] and k["unreserved_min"] >= 30:
             add(room, "UNRESERVED", "Réduire l’usage hors réservation",
@@ -203,7 +224,7 @@ def _actions(rooms):
                 "Comparer moyenne, médiane et nombre de réservations évaluables sur une période comparable.", 3)
         if (k["occupancy_pct"] or 0) < RULES["underuse_pct"] and len(k["daily"]) >= RULES["underuse_days"]:
             add(room, "UNDERUSE", "Tester une meilleure utilisation de la salle",
-                f"{k['occupied_min']} minutes occupées sur {k['observed_min']} observables ({k['occupancy_pct']:.1f} %). "
+                f"{k['occupied_min']} minutes occupées sur {k['observed_min']} minutes observables ({k['occupancy_pct']:.1f} %). "
                 f"{k['unused_observed_days']} jour(s) entièrement observé(s) sans présence.",
                 "Vérifier l’accès et la visibilité dans la recherche. Examiner les équipements avant de tester un nouvel usage.",
                 "Mesurer l’évolution de l’occupation sur les mêmes jours et horaires après le test.", 4)
