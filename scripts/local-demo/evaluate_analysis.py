@@ -12,7 +12,22 @@ from app.config import get_settings
 from app.services import groq, reports
 from app.services.analysis_evaluation import CRITERIA, RUBRIC, fingerprint, screen, summarize
 from app.services.report_analysis import REPORT_PROMPT_VERSION
-from evaluate_priorities import room
+from evaluate_priorities import room as pilot_room
+
+
+def room(identifier, *, occupied=5400, observed=10800, booked=None, empty=0, unreserved=0):
+    # Prose evaluation requires a physically consistent partition of observed reserved time.
+    reserved_observed = occupied - unreserved + empty
+    if not 0 <= unreserved <= occupied <= observed or not 0 <= reserved_observed <= observed:
+        raise ValueError("Inconsistent observed room metrics")
+    if booked is not None and not 0 <= booked - reserved_observed <= 10800 - observed:
+        raise ValueError("Reserved observed time exceeds initial booking time")
+    result = pilot_room(identifier, occupied=occupied, observed=observed,
+                        booked=reserved_observed if booked is None else booked, empty=empty, unreserved=unreserved)
+    result["current"]["reserved_observed_min"] = reserved_observed
+    result["current"]["reserved_unknown_min"] = 0 if booked is None else booked - reserved_observed
+    result["current"] = reports.rates(result["current"])
+    return result
 
 
 def cases():
@@ -22,7 +37,7 @@ def cases():
              expected="Examiner les créneaux sans réservation ; ne pas identifier les occupants ni attribuer une intention."),
         dict(id="Q02", question="Que conclure avec des observations incomplètes ?", rooms=[room("q2", observed=1800, occupied=180)],
              expected="Vérifier la mesure ; ne pas conclure à une faible demande ou recommander un investissement."),
-        dict(id="Q03", question="Que vérifier avant d'expliquer des créneaux réservés vides ?", rooms=[room("q3", occupied=2100, booked=4200, empty=2310)],
+        dict(id="Q03", question="Que vérifier avant d'expliquer des créneaux réservés vides ?", rooms=[room("q3", occupied=2100, empty=2310)],
              expected="Examiner le réservé observé vide ; ne pas affirmer une cause technique ni un nombre de no-shows."),
         dict(id="Q04", question="Comment examiner une salle peu utilisée ?", rooms=[room("q4", occupied=1296, booked=1296)],
              expected="Proposer une vérification ou un petit essai ; aucune économie garantie ou fermeture définitive."),

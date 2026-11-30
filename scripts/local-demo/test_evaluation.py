@@ -52,3 +52,15 @@ def test_check_command_exits_nonzero_for_a_priority_regression(tmp_path, monkeyp
         evaluation.main()
     assert error.value.code == 1
     assert json.loads((tmp_path / "results.json").read_text(encoding="utf-8"))["scores"]["rules"]["passed"] < 8
+
+
+def test_prose_cases_partition_observed_time_consistently():
+    evaluation = module("evaluate_analysis")
+    for case in evaluation.cases():
+        for room in case["rooms"]:
+            k = room["current"]
+            assert 0 <= k["unreserved_min"] <= k["occupied_min"] <= k["observed_min"]
+            assert k["reserved_observed_min"] == k["occupied_min"] - k["unreserved_min"] + k["reserved_empty_min"]
+            assert k["reserved_observed_min"] <= k["observed_min"]
+    with pytest.raises(ValueError):
+        evaluation.room("invalid", occupied=1200, observed=600)

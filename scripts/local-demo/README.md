@@ -113,6 +113,8 @@ Ajouter `--compare <ancienne-campagne>/results.json` pour comparer deux campagne
 
 Les tests backend utilisent des données isolées et des réponses fournisseur simulées ; leurs succès portent sur les attentes précises codées. Les cinq régressions de démo protègent l’historique et l’ajout sans doublons. Les tests frontend couvrent dates, graphiques, états de synthèse et comparaison ; ils ne constituent pas un parcours navigateur complet.
 
+Les fixtures de rédaction vérifient aussi la cohérence des durées observées, occupées et réservées. Le jeu final corrige les profils simplifiés des premières campagnes exploratoires ; leur empreinte différente interdit une comparaison automatique. Les premières notes ne constituent pas une référence quantitative de gain. La campagne `IOT-93-consistent-live` est celle du jeu corrigé, à relire indépendamment.
+
 ## Configuration Groq
 
 Ouvrir `scripts/local-demo/Configurer-Groq.cmd`, coller la clé dans la saisie masquée puis valider avec Entrée. Attendre **Clé Groq enregistrée. Le serveur peut maintenant la charger.** Le script appelle `Set-OptiSpaceGroq.ps1` et conserve la clé dans `.groq-key.xml`, chiffrée pour le compte Windows courant et exclue de Git. Aucun accès au compte ni partage de clé dans le chat n’est nécessaire.
