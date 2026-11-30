@@ -5,6 +5,7 @@ import { fromParis, toParis } from '../../time.js'
 import { Button } from '../../ui/Button.jsx'
 import { Icon, ICONS } from '../../ui/Icon.jsx'
 import { ReportResults } from './ReportResults.jsx'
+import { ReportDecisions, ReportHistory } from './ReportHistory.jsx'
 import './usageReport.css'
 
 const shiftDate = (date, days) => new Date(Date.parse(date) + days * 864e5).toISOString().slice(0, 10)
@@ -26,6 +27,7 @@ export function UsageReport({ spaces }) {
   const [busy, setBusy] = useState('overview')
   const [error, setError] = useState(null)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [historyRevision, setHistoryRevision] = useState(0)
   const resultsHeading = useRef(null)
   const focusResults = useRef(false)
   const rooms = spaces.filter((space) => space.type === 'meeting_room' && space.is_active !== false)
@@ -66,11 +68,24 @@ export function UsageReport({ spaces }) {
       setGeneratedFilters({ ...filters })
       focusResults.current = true
       setReport(next)
+      if (kind === 'report') setHistoryRevision((value) => value + 1)
     } catch (failure) { setError(failure) }
     finally { setBusy(null) }
   }
 
-  return <section className="card rows usage-report" aria-labelledby="report-heading" aria-busy={Boolean(busy)}>
+  function openSaved(next) {
+    const savedFilters = { from: toParis(new Date(next.period.from)).date,
+      to: toParis(new Date(Date.parse(next.period.to) - 1)).date,
+      start: next.schedule.start_hour, end: next.schedule.end_hour, weekdays: next.schedule.weekdays_only,
+      space: next.rooms.length === 1 ? next.rooms[0].id : '' }
+    setFilters(savedFilters)
+    setGeneratedFilters(savedFilters)
+    setError(null)
+    focusResults.current = true
+    setReport(next)
+  }
+
+  return <><section className="card rows usage-report" aria-labelledby="report-heading" aria-busy={Boolean(busy)}>
     <header className="report-header">
       <div className="report-heading-copy">
         <p className="report-eyebrow"><Icon d={ICONS.dashboard} size={16} />Analyse des espaces</p>
@@ -128,7 +143,8 @@ export function UsageReport({ spaces }) {
     {dirty && <p role="status" className="report-notice report-message">Filtres modifiés. Actualisez les indicateurs ou générez un rapport pour les appliquer. Le résultat affiché et son éventuel PDF conservent leur période d’origine.</p>}
     {busy && <div role="status" className="report-message report-loading"><strong>{busy === 'report' ? 'Votre rapport se prépare…' : 'Calcul des usages de vos salles…'}</strong>
       <span>{busy === 'report' ? 'Analyse des mesures, recommandations de l’IA et préparation du PDF. Les indicateurs restent consultables.' : 'Réservations, présence et qualité des mesures. Aucun appel à l’IA.'}</span></div>}
-    {report && <ReportResults key={report.data_revision} report={report} headingRef={resultsHeading}
+    {report && <ReportResults key={`result-${report.report_id ?? report.data_revision}`} report={report} headingRef={resultsHeading}
       retry={!dirty && valid && !busy ? (event) => load('report', event) : null} />}
-  </section>
+    {report?.report_id && <ReportDecisions key={`decisions-${report.report_id}`} report={report} />}
+  </section><ReportHistory revision={historyRevision} onOpen={openSaved} disabled={Boolean(busy)} /></>
 }

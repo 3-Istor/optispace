@@ -177,7 +177,8 @@ export function ReportResults({ report, headingRef, retry }) {
         <p className="report-period">Du {dateLabel(start)} au {dateLabel(end)} · {report.schedule.start_hour} h–{report.schedule.end_hour} h · {report.schedule.weekdays_only ? 'lundi–vendredi' : 'tous les jours'}</p>
         <p className="report-scope"><span className="report-source">{({ simulated: 'Données simulées', real: 'Données réelles', mixed: 'Données mixtes' })[report.source_mode] ?? 'Source indisponible'}</span><span>Chiffres calculés par OptiSpace</span></p>
       </div>
-      {report.pdf_base64 && <Button onClick={() => download(report)}><Icon d="M12 3v12M8 11l4 4 4-4M5 17v4h14v-4" />Télécharger le PDF</Button>}
+      {report.pdf_base64 ? <Button onClick={() => download(report)}><Icon d="M12 3v12M8 11l4 4 4-4M5 17v4h14v-4" />Télécharger le PDF</Button>
+        : report.report_id && <a className="btn btn-s" href={`/api/v1/reports/history/${report.report_id}/pdf`}>Télécharger le PDF conservé</a>}
     </div>
     <Metrics report={report} />
     <RoomHighlights rooms={report.rooms} />

@@ -345,3 +345,19 @@
   .room-detail-metrics dd { font-size: 1.25rem; }
   .live-room-context { padding: 20px; }
 }
+
+.report-history { margin-top: 24px; padding: 24px; }
+.report-history header p, .report-history-row p { margin: .4rem 0; color: #5b6676; }
+.report-history-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; }
+.report-history-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; }
+.report-decisions { padding: 24px; border-top: 1px solid #e8edf3; }
+.report-decision-fields { border: 0; padding: 0; display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+.report-decision-note { grid-column: 1 / -1; }
+.report-decision-note textarea { min-height: 88px; resize: vertical; }
+.report-decision-log { list-style: none; margin: 20px 0 0; padding: 0; }
+.report-decision-log li { padding: 16px 0; }
+.report-decision-log p { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .report-history-row { align-items: stretch; flex-direction: column; }
+  .report-decision-fields { grid-template-columns: 1fr; }
+}

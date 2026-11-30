@@ -25,7 +25,8 @@ const ERRORS = {
 }
 
 // Text for an ApiError (or anything thrown); unknown codes get a generic message.
-export const errorText = (error) => ERRORS[error?.code] ?? 'Une erreur est survenue. Réessayez dans quelques instants.'
+export const errorText = (error) => ({ REPORT_NOT_FOUND: 'Ce rapport est introuvable ou inaccessible.',
+  INVALID_REPORT_ACTION: 'Cette proposition ne fait pas partie du rapport conservé.' })[error?.code] ?? ERRORS[error?.code] ?? 'Une erreur est survenue. Réessayez dans quelques instants.'
 
 // GET /spaces/{id}/insights `warnings` codes; Dashboard.jsx shows unknown ones as is.
 export const WARNINGS = {

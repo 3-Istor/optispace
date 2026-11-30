@@ -148,6 +148,16 @@ Les mesures sont locales et séquentielles sur SQLite, hors attente Groq et tran
 
 ## Recette AIAD à date fixe
 
+### Historique et décisions — IOT-94
+
+Une génération manuelle conserve le rapport et les octets de son PDF dans la base. **Rapports conservés** permet de rouvrir cet instantané après rechargement, sans nouvel appel Groq ni recalcul. Les FM de la même entreprise y accèdent ; un autre tenant reçoit 404. Le PDF d’origine reste identique même après une décision.
+
+**Décisions de l’équipe** enregistre une proposition retenue, écartée ou à examiner, un motif, l’auteur et l’heure. Chaque avis ajoute une entrée au journal ; il ne modifie ni les anciens avis, ni les réservations, ni les textes de l’instantané. L’écran affiche les deux cents dernières décisions ; toutes restent conservées dans la base. Aucune suppression automatique n’est introduite ; la politique de conservation de production reste à définir avec le responsable des données.
+
+La migration additive `0006` crée `usage_report` et `report_decision`. Le lancement normal applique Alembic avant de démarrer. Ne pas utiliser une ancienne base sans mise à niveau. Les routes `/api/v1/reports/history`, `/{id}`, `/{id}/pdf` et `/{id}/decisions` réutilisent le rôle FM et le périmètre entreprise. Les listes sont paginées et les PDF se téléchargent à la demande. Les décisions ne sont jamais envoyées à Groq.
+
+`verify_browser.py` vérifie aussi en base isolée l’enregistrement d’un avis, le rechargement de la page, la réouverture du rapport et l’égalité des octets du PDF conservé. Il utilise Playwright optionnel avec Chrome/Edge local et des doubles fournisseur explicites ; aucun appel réel n’est nécessaire.
+
 ```powershell
 & ./backend/.venv/Scripts/python.exe ./scripts/local-demo/verify_aiad.py
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/local-demo/Start-OptiSpace.ps1 -AIADData -WithoutAI
