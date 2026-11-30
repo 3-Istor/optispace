@@ -68,7 +68,7 @@ Les appels IA utilisent exclusivement Groq. Les libellés indiquent **Analyse r�
 
 Cette évolution dépasse le contrat initial qui limitait Gemini à un classement d’identifiants. Après un appel accepté, **Ce qu’il faut retenir**, le point de vigilance, **Pourquoi cette priorité**, **Étapes proposées par Groq** et **À vérifier ensuite** viennent du modèle. Les constats chiffrés et les indicateurs de suivi viennent toujours d’OptiSpace. L’écran et le PDF reprennent la même réponse, sans second appel pour le téléchargement.
 
-L'intégration d'IOT-86 conserve ses protections : seuls les agrégats numériques, identifiants de salle/action, types d'action, période et horaires sont envoyés au fournisseur. Noms, équipements et preuves en texte libre restent côté serveur. La consigne `fm-analysis-3` relie chaque action à ses KPI par `room_id`. Les avertissements de mesure restent affichés même si l'IA ne les sélectionne pas ; `facts_revision` identifie les faits indépendamment du texte et de l'heure de génération. Le classement de secours `fm-report-pilot-2` examine les écarts de réservation par durée observée, après les problèmes de couverture.
+L'intégration d'IOT-86 conserve ses protections : seuls les agrégats numériques, identifiants de salle/action, types d'action, période et horaires sont envoyés au fournisseur. Noms, équipements et preuves en texte libre restent côté serveur. La consigne `fm-analysis-4` relie chaque action à ses KPI par `room_id` et précise les dénominateurs : couverture ne signifie pas disponibilité. Les avertissements de mesure restent affichés même si l'IA ne les sélectionne pas ; `facts_revision` identifie les faits indépendamment du texte et de l'heure de génération. Le classement de secours `fm-report-pilot-2` examine les écarts de réservation par durée observée, après les problèmes de couverture.
 
 Les huit scénarios pilotes d'IOT-86 restent rejouables :
 
@@ -91,6 +91,27 @@ Après **Générer le rapport IA**, **Télécharger le PDF** fournit un document
 Le temps réservé et la présence mesurée sont distincts. Les salles insuffisamment observées ne sont pas classées par occupation ; les trous des courbes ne valent pas zéro. Capacité et équipements viennent de l’inventaire, sans déduire le nombre de participants ou une cause de préférence. Les textes IA acceptés et les faits de l’instantané sont conservés. Le rendu et le téléchargement ne font aucun nouvel appel au fournisseur. En repli, la source des propositions reste explicitement les règles OptiSpace.
 
 La mise en page s’applique aux nouveaux rapports. Un PDF déjà généré reste l’ancien instantané : générer un nouveau rapport pour obtenir cette présentation. Aucun envoi automatique par courriel n’est ajouté.
+
+## Évaluation lisible des textes — IOT-93
+
+`make check` vérifie maintenant les huit scénarios de priorité avec `--check` (échec du processus si un scénario des règles échoue), les régressions des scripts et les quatre suites frontend, puis construit le frontend. Le build de l’image frontend exécute aussi ces suites. Les appels Groq réels restent séparés de ces vérifications reproductibles.
+
+```powershell
+& ./backend/.venv/Scripts/python.exe ./scripts/local-demo/evaluate_priorities.py --output output/priorities/check --check
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/local-demo/Start-OptiSpace.ps1 -EvaluateAnalysis
+```
+
+La seconde commande charge la clé existante et teste six situations synthétiques distinctes des huit régressions ; cinq permettent un appel Groq et une vérifie l’absence de génération sans observation. Aucun serveur n’est lancé, aucune base de démonstration n’est modifiée. `-WithoutAI` évalue seulement les propositions des règles. `-EvaluationOutput <nouveau-dossier>` permet de choisir la destination ; une campagne existante n’est pas écrasée.
+
+Le dossier contient `results.json` (faits, modèle, consigne, réponses, durées, alertes et échecs), `bilan.txt` lisible, et `reviews.json`. Pour chaque réponse, noter factualité, priorisation, utilité des étapes et respect des incertitudes : 0 insuffisant, 1 partiel, 2 satisfaisant. Renseigner l’évaluateur, le commentaire et `critical_error`. Les notes vides restent non évaluées ; une panne ne devient jamais un succès. Chaque annotation est liée à l’empreinte exacte de sa réponse.
+
+```powershell
+& ./backend/.venv/Scripts/python.exe ./scripts/local-demo/evaluate_analysis.py --review-results output/evaluation/essai/results.json --reviews output/evaluation/essai/reviews.json --output output/evaluation/essai-note
+```
+
+Ajouter `--compare <ancienne-campagne>/results.json` pour comparer deux campagnes sur les mêmes cas. Les alertes automatiques repèrent seulement quelques risques explicites (cause affirmée, économie garantie, blâme, étape irréversible) : leur absence n’est pas une preuve de vérité. Une notation de développement doit être identifiée comme telle ; elle ne remplace pas un essai indépendant avec un Facility Manager. Les critères restent ceux du prototype, sans changement des seuils métier.
+
+Les tests backend utilisent des données isolées et des réponses fournisseur simulées ; leurs succès portent sur les attentes précises codées. Les cinq régressions de démo protègent l’historique et l’ajout sans doublons. Les tests frontend couvrent dates, graphiques, états de synthèse et comparaison ; ils ne constituent pas un parcours navigateur complet.
 
 ## Configuration Groq
 

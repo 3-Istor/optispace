@@ -75,10 +75,16 @@ def score(ids, case, allowed):
                 pilot_pass=valid and first and required)
 
 
+def regression_passes(records):
+    rules = [row for row in records if row["mode"] == "rules"]
+    return len(rules) == len(scenarios()) and all(row["pilot_pass"] for row in rules)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--real-provider", action="store_true", help="Opt in to real Groq calls")
+    parser.add_argument("--check", action="store_true", help="Exit nonzero if a deterministic rule scenario fails")
     parser.add_argument("--repeats", type=int, choices=range(1, 6), default=3)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -133,6 +139,8 @@ def main():
                   scores=scores, stability=stability, modes=dict(Counter(r["mode"] for r in records)), records=records)
     (args.output / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(dict(scores=scores, modes=result["modes"]), ensure_ascii=False))
+    if args.check and not regression_passes(records):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

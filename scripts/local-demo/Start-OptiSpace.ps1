@@ -4,7 +4,9 @@
     [switch]$SmokeTest,
     [switch]$ReferenceCases,
     [switch]$VerifyAIAD,
-    [switch]$AIADData
+    [switch]$AIADData,
+    [switch]$EvaluateAnalysis,
+    [string]$EvaluationOutput = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,6 +28,7 @@ $previousEnv = @{}
 foreach ($name in $demoEnvNames) { $previousEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 
 try {
+    if ($EvaluateAnalysis -and ($ReferenceCases -or $SmokeTest -or $VerifyAIAD -or $AIADData)) { throw 'Utilisez -EvaluateAnalysis seul, avec éventuellement -WithoutAI et -EvaluationOutput.' }
     $env:DB_TYPE = 'sqlite'
     $env:DB_ENABLED = 'true'
     $databaseName = if ($ReferenceCases -or $SmokeTest) { 'optispace-iot38.sqlite3' } else { 'optispace-fm-demo.sqlite3' }
@@ -52,7 +55,7 @@ try {
         } finally { Pop-Location }
     }
 
-    if (-not ($ReferenceCases -or $SmokeTest -or $VerifyAIAD -or $AIADData)) {
+    if (-not ($ReferenceCases -or $SmokeTest -or $VerifyAIAD -or $AIADData -or $EvaluateAnalysis)) {
         Push-Location -LiteralPath $backend
         try {
             & $python -m alembic upgrade head
@@ -72,7 +75,10 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw 'Échec de la lecture de la configuration IA.' }
             } finally { Pop-Location }
             if ($configured -ne '1') {
-                if (-not (Test-Path -LiteralPath $keyFile)) { & (Join-Path $PSScriptRoot ("Set-OptiSpace$providerName.ps1")) }
+                if (-not (Test-Path -LiteralPath $keyFile)) {
+                    if ($EvaluateAnalysis) { throw 'Clé Groq absente : configurez-la ou utilisez -WithoutAI.' }
+                    & (Join-Path $PSScriptRoot ("Set-OptiSpace$providerName.ps1"))
+                }
                 try {
                     $key = Import-Clixml -LiteralPath $keyFile
                 } catch {
@@ -89,6 +95,18 @@ try {
         Write-Host "Configuration $providerName chargée pour la synthèse et le rapport."
     } else {
         Write-Host 'Mode de test sans IA.'
+    }
+
+    if ($EvaluateAnalysis) {
+        if (-not $EvaluationOutput) { $EvaluationOutput = Join-Path $repo ('output\evaluation\' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
+        $evaluationArgs = @('--output', $EvaluationOutput)
+        if (-not $WithoutAI) { $evaluationArgs += '--real-provider' }
+        Push-Location -LiteralPath $backend
+        try {
+            & $python (Join-Path $PSScriptRoot 'evaluate_analysis.py') @evaluationArgs
+            if ($LASTEXITCODE -ne 0) { throw 'Echec de la campagne.' }
+        } finally { Pop-Location }
+        return
     }
 
     if ($VerifyAIAD) {

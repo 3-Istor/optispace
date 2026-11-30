@@ -45,7 +45,7 @@ function kpiTiles(k) {
         !low && unreserved].filter(Boolean).join(' · ')],
     ['Réservations sans personne',
       k.evaluated_count ? <><Count value={k.no_show_count} format={Math.round} /> sur {k.evaluated_count}</> : 'Aucune',
-      [k.no_show_count ? `libérée${s(k.no_show_count)} automatiquement` : k.evaluated_count ? 'tout le monde est venu' : !k.not_evaluated_count && 'aucune réservation à vérifier',
+      [k.no_show_count ? `libérée${s(k.no_show_count)} automatiquement` : k.evaluated_count ? 'aucun no-show détecté parmi les réservations évaluées' : !k.not_evaluated_count && 'aucune réservation à vérifier',
         k.not_evaluated_count && `${k.not_evaluated_count} réservation${s(k.not_evaluated_count)} sans mesure`].filter(Boolean).join(' · ')],
     ['Temps libéré', <Count value={k.released_min} format={dur} />,
       k.releases_succeeded || k.releases_failed

@@ -5,7 +5,7 @@ from app.schemas.report_analysis import ReportAnalysis
 from app.services.ai_response import JsonGeneration
 
 logger = logging.getLogger(__name__)
-REPORT_PROMPT_VERSION = "fm-analysis-3"
+REPORT_PROMPT_VERSION = "fm-analysis-4"
 
 
 def analyze(facts: dict, allowed_ids: list[str], *, request_json) -> tuple[ReportAnalysis, JsonGeneration] | None:
@@ -33,6 +33,11 @@ def analyze(facts: dict, allowed_ids: list[str], *, request_json) -> tuple[Repor
         "Compare periods only for rooms reliable in both. Never assert causes, blame, savings, demand, "
         "participant counts or future availability. Distinguish observations from hypotheses to investigate. "
         "Reserved-empty and unreserved metrics describe DURATION, not a count of bookings or people. "
+        "unreserved_pct divides by occupied time, NOT by available or total scheduled time. "
+        "reserved_empty_pct divides by observable effective reserved time. coverage_pct measures observation "
+        "completeness, NEVER room availability or user demand. Full observation does not mean full availability. "
+        "For COVERAGE, inspect existing devices and missing intervals before considering additional hardware. "
+        "Do not propose optional booking, changing booking obligations or releasing booked slots as a pilot. "
         "Do not claim waste, blocked demand, user intent, manual release obligations or a technical cause. "
         "Use ordinary French and short direct sentences. Describe only supplied observations; "
         "phrase unverified explanations as questions to investigate, never as findings. "

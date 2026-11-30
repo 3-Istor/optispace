@@ -100,7 +100,7 @@ function MeasurementQuality({ report }) {
   return <div className={`report-quality${warnings.length || noMeasures ? ' report-quality-warning' : ''}`} role="note">
     <Icon d={warnings.length || noMeasures ? ICONS.warn : ICONS.device} size={20} />
     <div>
-      <p><strong>{noMeasures ? 'Aucune présence mesurée sur ce périmètre' : `Couverture des mesures : ${value(report.totals.coverage_pct, ' %')}`}</strong>
+      <p><strong>{noMeasures ? 'Aucune mesure de présence disponible sur ce périmètre' : `Couverture des mesures : ${value(report.totals.coverage_pct, ' %')}`}</strong>
         {!noMeasures && <span> · {fmtDuration(report.totals.unknown_min)} sans mesure</span>}</p>
       {warnings.length > 0 ? <details><summary>{warnings.length} salle{warnings.length > 1 ? 's' : ''} à vérifier avant de conclure</summary>
         {warnings.map((warning) => <p key={warning.id}><strong>{warning.room_name}</strong> · {formatEvidence(warning.evidence)} {warning.action}</p>)}

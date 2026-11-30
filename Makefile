@@ -9,7 +9,9 @@ install:
 
 check:
 	cd backend && $(PYTHON) -m pytest -q
-	cd backend && $(PYTHON) -m pytest ../scripts/local-demo/test_seed_report_demo.py -p app.conftest -q
+	cd backend && $(PYTHON) -m pytest ../scripts/local-demo/test_seed_report_demo.py ../scripts/local-demo/test_evaluation.py -p app.conftest -q
+	cd backend && $(PYTHON) ../scripts/local-demo/evaluate_priorities.py --output ../output/priorities/check --check
+	cd frontend && npm test
 	cd frontend && npm run build
 
 migrate:
