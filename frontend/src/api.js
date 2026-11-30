@@ -10,30 +10,43 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method, path, body, withStatus = false) {
-  let res
+async function request(method, path, body, withStatus = false, options = {}) {
+  const controller = new AbortController()
+  let timedOut = false
+  const cancel = () => controller.abort()
+  options.signal?.addEventListener('abort', cancel, { once: true })
+  if (options.signal?.aborted) cancel()
+  const timer = setTimeout(() => { timedOut = true; controller.abort() }, options.timeoutMs ?? 30000)
   try {
-    res = await fetch(`/api/v1${path}`, {
+    const res = await fetch(`/api/v1${path}`, {
       method,
       redirect: 'manual',
+      signal: controller.signal,
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-  } catch {
-    throw new ApiError(0, 'NETWORK')
+    // An expired session gets the gateway's redirect to Keycloak: treated as a 401.
+    const status = res.type === 'opaqueredirect' ? 401 : res.status
+    const data = status === 204 ? null : await res.json().catch((failure) => {
+      if (controller.signal.aborted) throw failure
+      return null
+    })
+    if (res.ok) return withStatus ? { status, data } : data
+    // App.jsx listens to this to show the expired-session page.
+    if (status === 401) window.dispatchEvent(new Event('api:unauthorized'))
+    throw new ApiError(status, typeof data?.detail === 'string' ? data.detail : `HTTP_${status}`)
+  } catch (failure) {
+    if (failure instanceof ApiError) throw failure
+    throw new ApiError(0, timedOut ? 'TIMEOUT' : options.signal?.aborted ? 'CANCELLED' : 'NETWORK')
+  } finally {
+    clearTimeout(timer)
+    options.signal?.removeEventListener('abort', cancel)
   }
-  // An expired session gets the gateway's redirect to Keycloak: treated as a 401.
-  const status = res.type === 'opaqueredirect' ? 401 : res.status
-  const data = status === 204 ? null : await res.json().catch(() => null)
-  if (res.ok) return withStatus ? { status, data } : data
-  // App.jsx listens to this to show the expired-session page.
-  if (status === 401) window.dispatchEvent(new Event('api:unauthorized'))
-  throw new ApiError(status, typeof data?.detail === 'string' ? data.detail : `HTTP_${status}`)
 }
 
 export const api = {
-  get: (path) => request('GET', path),
-  post: (path, body, withStatus) => request('POST', path, body, withStatus),
+  get: (path, options) => request('GET', path, undefined, false, options),
+  post: (path, body, withStatus, options) => request('POST', path, body, withStatus, options),
   patch: (path, body) => request('PATCH', path, body),
   del: (path, body) => request('DELETE', path, body),
 }
