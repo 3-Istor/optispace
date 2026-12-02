@@ -8,8 +8,6 @@ import asyncio
 import hashlib
 import ipaddress
 import json
-import math
-import resource
 import secrets
 import socket
 import subprocess
@@ -33,7 +31,8 @@ MAX_BYTES = 2 * 1024 * 1024
 MAX_REDIRECTS = 3
 TIMEOUT_S = 5
 WORKER = Path(__file__).with_name("ical_worker.py")
-WORKER_TIMEOUT_S = 3  # also the child's CPU limit
+WORKER_CPU_S = 3  # the bomb guard
+WORKER_TIMEOUT_S = 8  # wall clock: the child shares the pod's 500m CPU, so 3 s of CPU can take longer
 # Measured peak of the child on a 2 MB calendar (about 25k events): 82 MB resident. The pod has 256Mi.
 WORKER_MEMORY = 128 * 1024 * 1024
 # ponytail: one child at a time keeps a worst case (~82 MB) inside the pod; raise with the memory limit.
@@ -106,20 +105,14 @@ async def _download(url: str, transport: httpx.AsyncBaseTransport | None) -> byt
 def _expand(body: bytes, start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
     """Parse and expand in a child process: foreign iCalendar can burn CPU or memory in the parsers and in
     dateutil's rule walk, and the process boundary also keeps icalendar's process-wide time zone cache out of
-    the backend. At most two children run at once."""
+    the backend. One child at a time."""
     if not _workers.acquire(timeout=WORKER_TIMEOUT_S):
         raise DomainError(502, "CALENDAR_UNREACHABLE")
     try:
-        cpu = max(1, math.ceil(WORKER_TIMEOUT_S))
-
-        def limits():
-            resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
-            resource.setrlimit(resource.RLIMIT_AS, (WORKER_MEMORY, WORKER_MEMORY))
-
         try:
             done = subprocess.run(
-                [sys.executable, "-I", str(WORKER), start.isoformat(), end.isoformat()],
-                input=body, capture_output=True, timeout=WORKER_TIMEOUT_S, preexec_fn=limits,
+                [sys.executable, "-I", str(WORKER), start.isoformat(), end.isoformat(), str(WORKER_CPU_S), str(WORKER_MEMORY)],
+                input=body, capture_output=True, timeout=WORKER_TIMEOUT_S, env={},
             )
             if done.returncode != 0:
                 raise ValueError("worker failed")

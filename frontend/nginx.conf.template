@@ -15,6 +15,8 @@ server {
     # Same proxying as /api/, but unlogged: the feed token is in the query string.
     location = /api/v1/calendar.ics {
         access_log off;
+        # The error log would print the request line, token included, when the backend is down.
+        error_log /dev/stderr crit;
         set $backend ${BACKEND_HOST};
         proxy_pass $backend;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

@@ -2,15 +2,25 @@
 
 Standalone on purpose (stdlib + icalendar + recurring_ical_events, no app import): foreign iCalendar can burn CPU
 or memory in the parsers and in dateutil's rule walk, so the parent runs this under rlimits and a timeout.
-Usage: python -I ical_worker.py <start ISO> <end ISO>. Exit 1 on anything unreadable.
+Usage: python -I ical_worker.py <start ISO> <end ISO> <CPU seconds> <address space bytes>. Exit 1 on anything unreadable.
 """
 import json
+import os
+import resource
 import sys
-from datetime import datetime, time, timedelta, timezone
-from zoneinfo import ZoneInfo
 
-import icalendar
-import recurring_ical_events
+if __name__ == "__main__":
+    # Limits go on before icalendar is imported, so the parent needs no preexec_fn (unsafe in a threaded process).
+    _cpu, _mem = int(sys.argv[3]), int(sys.argv[4])
+    resource.setrlimit(resource.RLIMIT_CPU, (_cpu, _cpu))
+    resource.setrlimit(resource.RLIMIT_AS, (_mem, _mem))
+    os.nice(19)  # the API goes first on the pod's shared CPU
+
+from datetime import datetime, time, timedelta, timezone  # noqa: E402
+from zoneinfo import ZoneInfo  # noqa: E402
+
+import icalendar  # noqa: E402
+import recurring_ical_events  # noqa: E402
 
 PARIS = ZoneInfo("Europe/Paris")
 MAX_EVENTS = 5000
