@@ -61,6 +61,9 @@ ingress:
   # Boxes have no session: the backend checks X-Api-Key on this route.
   - path: /api/v1/telemetry
     method: POST
+  # Calendar apps have no session: the token in the query is the key.
+  - path: /api/v1/calendar.ics
+    method: GET
   realm: "iot"
   # Every project gets its own connector and Gateway in <project>-system now
   # (D-06) — an app-level connector would be a second, redundant one, and the

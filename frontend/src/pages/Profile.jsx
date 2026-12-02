@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../api.js'
 import { errorText } from '../messages.js'
 import { disablePush, enablePush } from '../push.js'
+import { CalendarCard } from '../ui/CalendarLink.jsx'
 import { Icon } from '../ui/Icon.jsx'
 import { Tick } from '../ui/motion.jsx'
 import { initials, PageHeader, roleLabel, ViewSwitch } from '../ui/Shell.jsx'
@@ -95,6 +96,7 @@ export function Profile({ me, setMe }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {fm && switches('Alertes', ALERTS)}
           {switches(fm ? 'Canaux' : 'Notifications', CHANNELS)}
+          <CalendarCard me={me} setMe={setMe} />
         </div>
       </div>
     </>

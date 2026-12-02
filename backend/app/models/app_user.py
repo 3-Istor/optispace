@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import false
+from sqlalchemy import Index, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app import clock
@@ -25,4 +25,10 @@ class AppUser(Base):
     is_fm: Mapped[bool] = mapped_column(default=False, server_default=false())
     # The token's organization alias, copied on each request; NULL for staff.
     organization: Mapped[str | None]
+    # Personal calendar: an .ics URL read for busy slots (never returned), and the SHA-256 of the feed token.
+    calendar_url: Mapped[str | None] = mapped_column(Text)
+    calendar_provider: Mapped[str | None]  # outlook | google | apple | other
+    feed_token_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(default=lambda: clock.now())
+
+    __table_args__ = (Index("uq_app_user_feed_token_hash", "feed_token_hash", unique=True),)

@@ -23,3 +23,6 @@ CLAUDE.local.md
 # OS
 .DS_Store
 Thumbs.db
+
+# SQLite default file, created when tests run from backend/app
+backend/app/*.db

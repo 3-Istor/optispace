@@ -1,4 +1,5 @@
 import logging
+import re
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,9 +7,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.database import check_database_connection, is_database_enabled
 from app.errors import DomainError, domain_error_handler
-from app.routers import alerts, devices, insights, me, notifications, push, reservations, spaces, staff, telemetry
+from app.routers import alerts, calendar, devices, insights, me, notifications, push, reservations, spaces, staff, telemetry
 from app.routers import settings as settings_routes
 
+
+
+class MaskToken(logging.Filter):
+    """uvicorn's access log records the query string: hide the calendar feed token."""
+
+    def filter(self, record):
+        if isinstance(record.args, tuple):
+            record.args = tuple(re.sub(r"token=[^&\s]*", "token=***", a) if isinstance(a, str) else a for a in record.args)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(MaskToken())
 settings = get_settings()
 if settings.dev_fake_user and settings.oidc_issuer:
     logging.getLogger(__name__).warning("DEV_FAKE_USER is ignored: OIDC_ISSUER is set")
@@ -16,7 +29,7 @@ if settings.dev_fake_user and settings.oidc_issuer:
 app = FastAPI(title="OptiSpace API", docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
 app.add_exception_handler(DomainError, domain_error_handler)
 for module in (
-    me, settings_routes, spaces, reservations, alerts, notifications, push, devices, insights, telemetry, staff,
+    me, calendar, settings_routes, spaces, reservations, alerts, notifications, push, devices, insights, telemetry, staff,
 ):
     app.include_router(module.router, prefix="/api/v1")
 

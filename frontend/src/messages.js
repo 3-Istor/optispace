@@ -19,6 +19,9 @@ const ERRORS = {
   ALERT_NOT_FOUND: 'Cette alerte n’existe plus. Actualisez la page.',
   NOTIFICATION_NOT_FOUND: 'Cette notification n’existe plus. Actualisez la page.',
   INVALID_PUSH_ENDPOINT: 'Le service de notification de ce navigateur n’est pas pris en charge.',
+  CALENDAR_URL_INVALID: 'Ce lien n’est pas accepté : il doit commencer par https:// ou webcal:// et pointer vers un agenda en ligne.',
+  CALENDAR_UNREACHABLE: 'Impossible de joindre cet agenda. Vérifiez le lien, ou réessayez plus tard.',
+  CALENDAR_UNREADABLE: 'Ce lien ne renvoie pas un agenda lisible (.ics).',
   // api.js gives this code to a 422 whose detail is FastAPI's list of field errors.
   HTTP_422: 'Données invalides.',
   NETWORK: 'Pas de connexion. Réessayez dans quelques instants.',
