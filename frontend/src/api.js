@@ -10,13 +10,20 @@ export class ApiError extends Error {
   }
 }
 
+// A staff account that also belongs to a company may act as a company user (switch in ui/Shell.jsx).
+// The backend ignores the header for any other account.
+export const VIEW_KEY = 'optispace.view'
+function companyView() {
+  try { return localStorage.getItem(VIEW_KEY) === 'company' } catch { return false }
+}
+
 async function request(method, path, body, withStatus = false) {
   let res
   try {
     res = await fetch(`/api/v1${path}`, {
       method,
       redirect: 'manual',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(companyView() ? { 'X-OptiSpace-View': 'company' } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {

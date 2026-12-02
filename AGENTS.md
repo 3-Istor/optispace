@@ -85,7 +85,9 @@ A CNP app made from the FastAPI + React template: a FastAPI backend, a React
   (403 `NO_ORGANIZATION` without a company, except OptiSpace staff); `member`
   for company data (staff get 403 `FORBIDDEN`); `require_fm` for the company's
   facility managers; `require_staff` for OptiSpace staff (`project-admins`,
-  `project-members`); `fm_or_staff` for the device list.
+  `project-members`); `fm_or_staff` for the device list. They all read `acting_claims`: a staff account that also
+  belongs to one company acts as that company's user when the request carries `X-OptiSpace-View: company`
+  (switch in the sidebar and the profile).
 - Every new endpoint gets a test in `backend/app/test_*.py`, using `TestClient`
   and the shared fixtures of `app/conftest.py`.
 - Access control is enforced in the backend. Hiding a button in React is not

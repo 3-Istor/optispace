@@ -20,6 +20,7 @@ class Profile(BaseModel):
 class MeOut(Profile):
     role: Literal["employee", "facility_manager", "staff"]
     absence_delay_min: int | None  # the company's setting D; None for staff
+    can_switch_view: bool = False  # staff account also in a company: may send X-OptiSpace-View: company
 
 
 class MePatch(BaseModel):

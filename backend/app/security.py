@@ -62,7 +62,19 @@ def is_fm(claims: dict) -> bool:
     )
 
 
-def get_app_user(db: Session = Depends(get_db), claims: dict = Depends(current_user)) -> AppUser:
+def acting_claims(claims: dict = Depends(current_user), x_optispace_view: str = Header(default="")) -> dict:
+    """The token's claims, as the account acts on this request. A staff account that also belongs to one company
+    may pick that company's view (header X-OptiSpace-View: company): its staff groups are then ignored."""
+    if not (is_staff(claims) and organization_of(claims)):
+        return claims
+    staff = set(get_settings().staff_groups)
+    groups = claims.get("groups", [])
+    if x_optispace_view == "company":
+        groups = [g for g in groups if g not in staff]
+    return {**claims, "groups": groups, "can_switch_view": True}
+
+
+def get_app_user(db: Session = Depends(get_db), claims: dict = Depends(acting_claims)) -> AppUser:
     """The user of the token, created on first call; e-mail, name, company and FM role follow the IdP."""
     staff = is_staff(claims)
     organization = None if staff else organization_of(claims)
@@ -101,13 +113,13 @@ def require_fm(user: AppUser = Depends(member)) -> AppUser:
     return user
 
 
-def require_staff(user: AppUser = Depends(get_app_user), claims: dict = Depends(current_user)) -> AppUser:
+def require_staff(user: AppUser = Depends(get_app_user), claims: dict = Depends(acting_claims)) -> AppUser:
     if not is_staff(claims):
         raise HTTPException(status_code=403, detail="FORBIDDEN")
     return user
 
 
-def fm_or_staff(user: AppUser = Depends(get_app_user), claims: dict = Depends(current_user)) -> AppUser:
+def fm_or_staff(user: AppUser = Depends(get_app_user), claims: dict = Depends(acting_claims)) -> AppUser:
     if not is_staff(claims) and not user.is_fm:
         raise HTTPException(status_code=403, detail="FORBIDDEN")
     return user

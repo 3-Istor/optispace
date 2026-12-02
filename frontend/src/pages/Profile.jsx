@@ -4,7 +4,7 @@ import { errorText } from '../messages.js'
 import { disablePush, enablePush } from '../push.js'
 import { Icon } from '../ui/Icon.jsx'
 import { Tick } from '../ui/motion.jsx'
-import { initials, PageHeader, roleLabel } from '../ui/Shell.jsx'
+import { initials, PageHeader, roleLabel, ViewSwitch } from '../ui/Shell.jsx'
 import { toast } from '../ui/Toast.jsx'
 
 // Keycloak account console; set at build time, the link is hidden when empty.
@@ -68,6 +68,7 @@ export function Profile({ me, setMe }) {
               <span className="muted" style={{ fontSize: 13 }}>{roleLabel(me)}</span>
             </span>
             {me.role === 'employee' && <a href="/logout" className="btn btn-s only-narrow">Déconnexion</a>}
+            <ViewSwitch me={me} />
             {ACCOUNT_URL && (
               <a href={ACCOUNT_URL} className="btn btn-s" target="_blank" rel="noopener noreferrer">
                 Gérer mon compte <Icon d="M5 12h14M13 6l6 6-6 6" size={14} />
