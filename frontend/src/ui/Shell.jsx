@@ -1,5 +1,6 @@
 import { createContext, useContext, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useRoute } from '../router.jsx'
+import { VIEW_KEY } from '../api.js'
 import { Bell } from './Bell.jsx'
 import { Icon, ICONS } from './Icon.jsx'
 
@@ -40,6 +41,18 @@ const useNarrow = () => useSyncExternalStore(onNarrow, () => NARROW.matches)
 function NavLink({ to, children }) {
   const { path } = useRoute()
   return <Link className="nav-i" to={to} aria-current={path === to ? 'page' : undefined}>{children}</Link>
+}
+
+// Staff account also in a company (me.can_switch_view): flips between the admin and the company view,
+// then reloads so every screen refetches as the other role.
+export function ViewSwitch({ me, style }) {
+  if (!me.can_switch_view) return null
+  const company = me.role !== 'staff'
+  const flip = () => {
+    try { company ? localStorage.removeItem(VIEW_KEY) : localStorage.setItem(VIEW_KEY, 'company') } catch { return }
+    window.location.assign('/')
+  }
+  return <button type="button" className="btn btn-s" style={style} onClick={flip}>{company ? 'Passer en vue admin OptiSpace' : 'Passer en vue entreprise'}</button>
 }
 
 // The gateway serves /logout; a full page load, not an in-app navigation.
@@ -122,6 +135,7 @@ function Sidebar({ me }) {
               <span style={{ fontSize: 11, color: '#5B6676' }}>{roleLabel(me)}</span>
             </span>
             <Logout />
+            <ViewSwitch me={me} style={{ flexBasis: '100%', width: '100%' }} />
           </div>
         </div>
       </div>

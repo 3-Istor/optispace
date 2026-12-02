@@ -47,6 +47,38 @@ def test_staff_profile(client, claims, db):
     assert db.query(AppUser).filter_by(keycloak_sub="staff").one().organization is None
 
 
+COMPANY_VIEW = {"X-OptiSpace-View": "company"}
+
+
+def test_staff_member_of_a_company_switches_to_the_company_view(client, claims, db):
+    act_as(claims, "hugo", "demo-a", "project-admins", "facility-managers")
+
+    admin = client.get("/api/v1/me").json()
+    assert (admin["role"], admin["can_switch_view"]) == ("staff", True)
+    company = client.get("/api/v1/me", headers=COMPANY_VIEW).json()
+    assert (company["role"], company["can_switch_view"]) == ("facility_manager", True)
+    assert client.get("/api/v1/spaces", headers=COMPANY_VIEW).status_code == 200
+    refused = client.get("/api/v1/staff/spaces", headers=COMPANY_VIEW)
+    assert (refused.status_code, refused.json()) == (403, {"detail": "FORBIDDEN"})
+    # Back to the admin view: staff routes again, company data refused.
+    assert client.get("/api/v1/staff/spaces").status_code == 200
+    assert client.get("/api/v1/spaces").status_code == 403
+
+    act_as(claims, "hugo", "demo-a", "project-admins")
+    assert client.get("/api/v1/me", headers=COMPANY_VIEW).json()["role"] == "employee"
+
+
+def test_company_view_is_ignored_without_both_memberships(client, claims):
+    act_as(claims, "staff", None, "project-admins")  # staff without a company
+    me = client.get("/api/v1/me", headers=COMPANY_VIEW).json()
+    assert (me["role"], me["can_switch_view"]) == ("staff", False)
+
+    act_as(claims, "fm-a", "demo-a", "facility-managers")  # company account, not staff
+    me = client.get("/api/v1/me", headers=COMPANY_VIEW).json()
+    assert (me["role"], me["can_switch_view"]) == ("facility_manager", False)
+    assert client.get("/api/v1/staff/spaces", headers=COMPANY_VIEW).status_code == 403
+
+
 def test_facility_manager_needs_the_fm_group_and_a_company(client, claims):
     act_as(claims, "fm-a", "demo-a", "facility-managers")
     assert client.get("/api/v1/me").json()["role"] == "facility_manager"
