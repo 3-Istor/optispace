@@ -41,6 +41,7 @@ async function request(method, path, body, withStatus = false) {
 export const api = {
   get: (path) => request('GET', path),
   post: (path, body, withStatus) => request('POST', path, body, withStatus),
+  put: (path, body) => request('PUT', path, body),
   patch: (path, body) => request('PATCH', path, body),
   del: (path, body) => request('DELETE', path, body),
 }

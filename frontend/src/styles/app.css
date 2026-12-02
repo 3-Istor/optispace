@@ -354,3 +354,60 @@ dialog[open]::backdrop{opacity:1}
 .cd-d.breathe{animation:breathe calc(var(--t3)*2.5) var(--e-trace) infinite}
 .line{transition:opacity var(--t2) linear,transform var(--t2) var(--e-out)}
 .line.gone{opacity:0;transform:translateX(-12px)}
+
+/* Calendar link: Profile card and wizard (native dialog, full screen on phones). Overlay of the user's own busy spans. */
+.cal-t{display:flex;flex-direction:column;min-width:0}
+.cal-t b{font-weight:600;font-size:14px}
+.cal-t small{font-size:12.5px}
+.cal-st{font-size:12.5px;font-weight:600;white-space:nowrap;color:#5B6676}
+.cal-st.on{color:#15803D}
+.cal-acts{gap:8px;justify-content:flex-start;border-bottom:0;padding-bottom:0}
+dialog.modal.cal{width:min(660px,calc(100% - 32px));padding:0;overflow:hidden}
+dialog.modal.cal[open]{display:flex;flex-direction:column;max-height:calc(100dvh - 32px)}
+.cal-h,.cal-f{display:flex;align-items:center;gap:12px;padding:16px 20px}
+.cal-h{border-bottom:1px solid #EEF1F5}
+.cal-h h2{font-size:17px}
+.cal-f{justify-content:flex-end;gap:8px;border-top:1px solid #EEF1F5}
+.cal-f>:first-child{margin-right:auto}
+.cal-steps{display:flex;gap:6px;margin-left:auto}
+.cal-steps i{width:28px;height:4px;border-radius:2px;background:#E4E8EE;transition:background-color var(--t2) linear}
+.cal-steps i.on{background:#1E56D6}
+.cal-b{padding:20px;min-height:360px;overflow-y:auto;font-size:15px;line-height:1.55;animation:rise var(--t2) var(--e-out)}
+.cal-q{font-weight:600;margin:0 0 10px}
+.cal-prov{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:18px}
+.cal-prov label{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;padding:8px;border:1px solid #DCE1E8;border-radius:calc(var(--r-out) - var(--pad));cursor:pointer;font-size:14px;font-weight:600;text-align:center;transition:border-color var(--t1) linear,background-color var(--t1) linear}
+.cal-prov small{font-weight:400;color:#5B6676;font-size:11.5px}
+.cal-prov input{position:absolute;opacity:0;pointer-events:none}
+.cal-prov label:has(input:checked){border-color:#1E56D6;box-shadow:0 0 0 1px #1E56D6;background:#F3F6FD}
+.cal-prov label:has(input:focus-visible){outline:2px solid #1E56D6;outline-offset:2px}
+.cal-opt{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid #EEF1F5;cursor:pointer}
+.cal-opt input{margin-top:4px;width:18px;height:18px;flex:none;accent-color:#1E56D6}
+.cal-opt b{display:block;font-size:15px}
+.cal-opt small{color:#5B6676;font-size:13px}
+.cal .how{margin:6px 0 14px;padding-left:22px}
+.cal .how li{margin-bottom:8px}
+.cal .kbd{display:inline-block;padding:0 6px;border:1px solid #DCE1E8;border-bottom-width:2px;border-radius:5px;font-size:13px;white-space:nowrap}
+.cal code{font:500 13px ui-monospace,monospace;background:#EEF1F5;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.cal-warn{color:#B45309;font-size:13px;margin:-4px 0 12px}
+.cal-ok{color:#15803D;font-size:13.5px;font-weight:600;margin:8px 0 0}
+.cal-bad{color:#B42318;font-size:13.5px;margin:8px 0 0}
+.cal-copy{display:flex;gap:8px;margin:8px 0 14px;flex-wrap:wrap;align-items:center}
+.cal-copy .input{flex:1 1 260px;min-width:0}
+.cal-skip{font-size:13px;margin-top:10px}
+.cal-skip summary{cursor:pointer;color:#1E56D6}
+.cal-skip p{margin:6px 0 0}
+.cal-done{margin:0;padding-left:18px}
+.cal-done li{margin-bottom:6px}
+@media (max-width:640px){
+  dialog.modal.cal[open]{width:100%;max-width:100%;height:100dvh;max-height:none;border-radius:0;border:0}
+  .cal-prov{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cal-b{min-height:0;flex:1}
+  .cal-f .btn{flex:1}
+}
+.tl-b i.me,.wk-b i.me{background:transparent;border:1.5px dashed #64748B;box-sizing:border-box;color:#64748B;border-radius:6px}
+.tl-b i.me{line-height:27px}
+.wk-lg{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:12.5px}
+.wk-lg span{display:inline-flex;align-items:center;gap:6px}
+.wk-lg i{position:static;display:inline-block;width:14px;height:10px;border-radius:3px}
+.wk-lg i.me{border:1.5px dashed #64748B;box-sizing:border-box;background:transparent}
+.wk-lg i.wk-busy{background:repeating-linear-gradient(135deg,#5B6575 0 6px,#66707F 6px 12px)}
