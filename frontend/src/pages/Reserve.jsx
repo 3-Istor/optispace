@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { errorText, floorLabel, SPACE_STATES, SPACE_TYPES } from '../messages.js'
 import { useRoute } from '../router.jsx'
@@ -47,12 +47,15 @@ export function Reserve({ me }) {
   const [asking, setAsking] = useState(false)
   const [heard, setHeard] = useState(null) // what the last sentence was understood as
 
+  const typeRef = useRef(null) // latest type, to drop an answer that arrives after a type switch
+
   const set = (patch) => {
     setC((prev) => ({ ...prev, ...patch }))
     setBooked([])
     setAlertSet(false)
   }
 
+  typeRef.current = c.type
   const start = c.date && c.time ? fromParis(c.date, ceilTime(c.time)) : new Date(NaN)
   const startAt = isNaN(start) ? null : start.toISOString()
   const endAt = startAt && new Date(+start + c.dur * 60000).toISOString()
@@ -106,32 +109,36 @@ export function Reserve({ me }) {
   async function ask(e) {
     e.preventDefault()
     setAsking(true)
+    const asked = c.type
     try {
       const r = await api.post('/ai/search', { text: text.trim() })
+      if (typeRef.current !== asked) return
       const type = r.type ?? c.type
       const patch = r.type && r.type !== c.type ? { type, dur: DURATIONS[type][2], cap: 0, floor: '', eq: [] } : {}
       const said = []
       if (r.type) said.push(SPACE_TYPES[type])
-      if (r.capacity && type === 'meeting_room') { patch.cap = r.capacity; said.push(`${r.capacity} personnes`) }
+      if (r.capacity && type === 'meeting_room') { patch.cap = r.capacity; said.push(`${r.capacity}+ personnes`) }
       if (r.equipment.length) { patch.eq = r.equipment; said.push(r.equipment.join(' · ')) }
       const today = toParis(new Date()).date
-      const date = r.date && r.date >= today ? r.date : null
-      const time = r.time ? ceilTime(r.time) : null
+      const past = !!r.date && r.date < today // a past date drops its time too
+      const date = r.date && !past ? r.date : null
+      const time = r.time && !past ? ceilTime(r.time) : null
       if (date) patch.date = date
       if (time) patch.time = time
-      if (date || time) said.push([date && fmtLongDay(fromParis(date, '12:00').toISOString()), time && time.replace(':', ' h ').replace(/ h 00$/, ' h')].filter(Boolean).join(' à '))
+      if (date || time) said.push([date && fmtLongDay(fromParis(date, '12:00').toISOString()), time && time.replace(/^0/, '').replace(':', ' h ').replace(/ h 00$/, ' h')].filter(Boolean).join(' à '))
       if (r.duration_min) {
         const [lo, hi] = DURATIONS[type]
         patch.dur = Math.min(hi, Math.max(lo, Math.round(r.duration_min / 5) * 5))
-        said.push(fmtDuration(patch.dur))
+        said.push(`pendant ${fmtDuration(patch.dur)}`)
       }
       set(patch)
       if (patch.cap || patch.eq?.length) setFiltersOpen(true)
-      setHeard({ said, unmatched: r.unmatched })
+      setHeard({ said, unmatched: past ? [...r.unmatched, 'date passée'] : r.unmatched })
     } catch (err) {
       toast(errorText(err), 'err')
+    } finally {
+      setAsking(false)
     }
-    setAsking(false)
   }
 
   async function book() {
@@ -272,7 +279,7 @@ export function Reserve({ me }) {
       <PageHeader title="Réserver un espace">
         <Seg role="group" aria-label="Type d’espace">
           {Object.entries(SPACE_TYPES).map(([t, label]) => (
-            <button key={t} type="button" aria-pressed={c.type === t}
+            <button key={t} type="button" disabled={asking} aria-pressed={c.type === t}
               onClick={() => set({ type: t, dur: DURATIONS[t][2], cap: 0, floor: '', eq: [] })}>{label}</button>
           ))}
         </Seg>
@@ -283,7 +290,7 @@ export function Reserve({ me }) {
           <input className="input" aria-label="Recherche en langage courant" maxLength={300} value={text} onChange={(e) => setText(e.target.value)}
             placeholder="Ex. une salle pour 3 avec un écran demain à 14 h" />
           <Button type="submit" variant="p" busy={asking} disabled={!text.trim()}>Chercher</Button>
-          {heard && (
+          {heard && (heard.said.length > 0 || heard.unmatched.length > 0) && (
             <p className="muted" role="status">
               {heard.said.length > 0 && <>Compris : {heard.said.join(' · ')}</>}
               {heard.unmatched.length > 0 && <>{heard.said.length > 0 && <br />}Pas trouvé ici : {heard.unmatched.join(', ')}</>}
