@@ -3,7 +3,7 @@ from datetime import date, time
 from typing import TypeVar
 
 import anthropic
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -33,7 +33,8 @@ def ask(model: str, content: list[dict], out: type[T], fallback: bool = False) -
             model=model, max_tokens=4096, messages=[{"role": "user", "content": content}],
             output_config={"effort": "low"}, output_format=out, **extra,
         )
-    except anthropic.APIError as exc:
+    # parse() validates the JSON itself: a truncated or invalid reply raises ValidationError.
+    except (anthropic.APIError, ValidationError) as exc:
         log.warning("AI call failed: %s", type(exc).__name__)
         raise DomainError(502, "AI_FAILED") from exc
     if reply.stop_reason != "end_turn" or reply.parsed_output is None:

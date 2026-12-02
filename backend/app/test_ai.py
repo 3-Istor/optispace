@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -79,6 +80,7 @@ def test_space_draft_rejects_an_oversized_photo(client, claims, monkeypatch):
     claims["groups"] = FM
     seen = fake_ask(monkeypatch, RuntimeError("never"))
     assert client.post("/api/v1/ai/space-draft", json={"image": "a" * 5_600_001}).status_code == 422
+    assert client.post("/api/v1/ai/space-draft", json={"image": "abc", "equipment": ["x" * 51]}).status_code == 422
     assert not seen
 
 
@@ -94,5 +96,15 @@ def test_space_draft_clamps_capacity(client, claims, monkeypatch, asked, clamped
 
 def test_ai_failure_is_a_502(client, monkeypatch):
     fake_ask(monkeypatch, DomainError(502, "AI_FAILED"))
+    r = client.post("/api/v1/ai/search", json={"text": "une salle"})
+    assert (r.status_code, r.json()) == (502, {"detail": "AI_FAILED"})
+
+
+def test_invalid_model_json_is_a_502(client, monkeypatch):
+    class Messages:
+        def parse(self, **kwargs):
+            SearchCriteria.model_validate_json('{"type": "meeting_')  # what the SDK does on a cut reply
+
+    monkeypatch.setattr("app.services.ai.anthropic.Anthropic", lambda **kw: SimpleNamespace(messages=Messages()))
     r = client.post("/api/v1/ai/search", json={"text": "une salle"})
     assert (r.status_code, r.json()) == (502, {"detail": "AI_FAILED"})

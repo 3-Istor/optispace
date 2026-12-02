@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -27,7 +27,7 @@ class SearchOut(SearchCriteria):
 class DraftIn(BaseModel):
     image: str = Field(min_length=1, max_length=5_600_000)  # base64 JPEG
     # Equipment names the form already knows.
-    equipment: list[str] = Field(default=[], max_length=50)
+    equipment: list[Annotated[str, Field(max_length=50)]] = Field(default=[], max_length=50)
 
 
 class Draft(BaseModel):
