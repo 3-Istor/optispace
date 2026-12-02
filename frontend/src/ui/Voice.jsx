@@ -9,6 +9,7 @@ const ERRORS = {
   silent: ['Je n’ai rien entendu', 'Réessayez en parlant après le signal bleu.'],
   network: ['Reconnaissance vocale indisponible', 'Écrivez votre demande.'],
 }
+// Any other error (language-not-supported, ...) maps to 'network'.
 const KIND = { 'not-allowed': 'denied', 'service-not-allowed': 'denied', 'audio-capture': 'denied', 'no-speech': 'silent', network: 'network' }
 const TITLES = { wait: 'Un instant…', listen: 'Parlez, je vous écoute', search: 'Je cherche…' }
 
@@ -58,29 +59,33 @@ export function VoiceDialog({ open, onText, onClose }) {
     const live = () => !dead
     let final = ''
     let failed = false
+    let latest = '' // interim text, used when no result was marked final
     setPhase('wait'); setLoud(false); setHeard({ final: '', interim: '' })
     const rec = new SpeechRecognition()
     recRef.current = rec
     rec.lang = 'fr-FR'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1
     const fail = (kind) => { failed = true; setErr(kind); setPhase('error') }
     rec.onaudiostart = () => setPhase('listen')
-    rec.onspeechstart = () => setLoud(true)
+    const heardIt = () => setPhase((p) => (p === 'wait' ? 'listen' : p)) // Safari may skip onaudiostart
+    rec.onspeechstart = () => { heardIt(); setLoud(true) }
     rec.onspeechend = () => setLoud(false)
     rec.onresult = (e) => {
+      heardIt()
       let interim = ''
       final = ''
       for (let i = 0; i < e.results.length; i++) {
         if (e.results[i].isFinal) final += e.results[i][0].transcript
         else interim += e.results[i][0].transcript
       }
+      latest = interim
       setHeard({ final: final.trim(), interim })
     }
-    rec.onerror = (e) => { if (live() && KIND[e.error]) fail(KIND[e.error]) } // 'aborted' is our own cancel
+    rec.onerror = (e) => { if (live() && e.error !== 'aborted') fail(KIND[e.error] ?? 'network') } // 'aborted' is our own cancel
     // onend always follows the result or the error: the final text is handed over here.
     rec.onend = async () => {
       if (!live() || failed) return
       setLoud(false)
-      final = final.trim()
+      final = (final || latest).trim()
       if (!final) return fail('silent')
       setPhase('search')
       await onText(final, live)
@@ -99,9 +104,9 @@ export function VoiceDialog({ open, onText, onClose }) {
     <dialog ref={ref} className="modal voice" aria-labelledby={id}
       onCancel={(e) => e.stopPropagation()}
       onClose={(e) => { e.stopPropagation(); if (open) onClose() }}>
-      <div className="v-body" role="status">
+      <div className="v-body">
         <div className={orb}><i className="v-rg" /><i className="v-rg" /><i className="v-rg" /><span className="v-disc" /><Mark /></div>
-        <h2 id={id} className={phase === 'error' && err === 'denied' ? 'v-err' : undefined}>{title}</h2>
+        <h2 id={id} role="status" className={phase === 'error' && err === 'denied' ? 'v-err' : undefined}>{title}</h2>
         {hint && <p className="muted v-hint">{hint}</p>}
         {(listening || phase === 'search') && <p className="v-heard">{heard.final}{heard.final && heard.interim && ' '}<span>{heard.interim}</span></p>}
       </div>
