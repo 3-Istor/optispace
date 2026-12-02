@@ -71,6 +71,21 @@ def test_search_drops_an_invalid_date(client, monkeypatch):
     assert body["date"] is None and body["time"] is None
 
 
+def test_search_normalizes_dates_and_times(client, monkeypatch):
+    fake_ask(monkeypatch, criteria(date="20261103", time="14"))
+    body = client.post("/api/v1/ai/search", json={"text": "x"}).json()
+    assert (body["date"], body["time"]) == ("2026-11-03", "14:00")
+    fake_ask(monkeypatch, criteria(date="2026-11-03", time="25:99"))
+    body = client.post("/api/v1/ai/search", json={"text": "x"}).json()
+    assert (body["date"], body["time"]) == ("2026-11-03", None)
+
+
+def test_search_matches_equipment_without_accents(client, db, monkeypatch):
+    make_space(db, "Salle 1", SpaceType.MEETING_ROOM, 6, equipment=["Écran"])
+    fake_ask(monkeypatch, criteria(equipment=["ecran"]))
+    assert client.post("/api/v1/ai/search", json={"text": "x"}).json()["equipment"] == ["Écran"]
+
+
 def test_space_draft_is_for_facility_managers(client, monkeypatch):
     fake_ask(monkeypatch, RuntimeError("never"))
     assert client.post("/api/v1/ai/space-draft", json={"image": "abc"}).status_code == 403

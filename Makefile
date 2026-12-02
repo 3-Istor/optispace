@@ -22,11 +22,11 @@ migration:
 # Local demo only: stores ANTHROPIC_API_KEY in the git-ignored .env, read by the backend settings.
 ai-key:
 	@umask 077; \
-	trap 'stty echo 2>/dev/null' EXIT INT TERM; \
+	trap 'stty echo 2>/dev/null' EXIT; trap 'exit 130' INT TERM; \
 	printf 'Clé API Anthropic : '; stty -echo 2>/dev/null; read -r key; stty echo 2>/dev/null; echo; \
 	test -n "$$key" || { echo 'Clé vide, rien écrit.'; exit 1; }; \
 	{ grep -v '^ANTHROPIC_API_KEY=' .env 2>/dev/null; printf 'ANTHROPIC_API_KEY=%s\n' "$$key"; } > .env.tmp; \
-	mv .env.tmp .env; chmod 600 .env; echo 'Clé enregistrée dans .env (git-ignoré).'
+	mv .env.tmp .env; chmod 600 .env; echo 'Clé enregistrée dans .env (git-ignoré). Redémarrez le backend pour la prendre en compte.'
 
 # Demo profiles for local dev: fake token claims, no Keycloak. Shared SQLite in /tmp, so the tracked app.db stays untouched.
 DEMO_fm-a      := {"sub":"demo-fm-a","email":"fm.demo-a@example.com","name":"FM Demo A","groups":["facility-managers"],"organization":["demo-a"]}

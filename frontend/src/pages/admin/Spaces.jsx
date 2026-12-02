@@ -398,13 +398,13 @@ function SpaceForm({ space, settings, known, onClose, onSaved }) {
           <button type="button" className="btn btn-g icon-btn" style={{ width: 32, height: 32 }} aria-label="Fermer" onClick={close}><Icon d={ICONS.close} /></button>
         </div>
         <div className="drawer-b">
-          <div className="field">
+          {isNew && <div className="field">
             <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={fromPhoto} />
             <Button onClick={() => fileRef.current.click()} disabled={analysing} style={{ alignSelf: 'flex-start' }}>
               {analysing ? 'Analyse de la photo…' : 'Remplir depuis une photo'}
             </Button>
             <span className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>Évitez les personnes dans le cadre : la photo est envoyée à Anthropic et n’est pas conservée.</span>
-          </div>
+          </div>}
           {aiNote && <span role="status" style={{ fontSize: 13, lineHeight: 1.45, color: '#B45309' }}>Proposé par l’IA à partir de la photo : vérifiez avant d’enregistrer.</span>}
           <label className="field"><span className="lbl">Nom</span>
             <input className="input" value={f.name} maxLength={80} placeholder="Ex. Cervin" aria-invalid={err && !f.name.trim() ? true : undefined}

@@ -1,4 +1,5 @@
 import logging
+import unicodedata
 from datetime import date, time
 from typing import TypeVar
 
@@ -24,7 +25,7 @@ def ask(model: str, content: list[dict], out: type[T], fallback: bool = False) -
     key = get_settings().anthropic_api_key.get_secret_value()
     if not key:
         raise DomainError(503, "AI_UNAVAILABLE")
-    client = anthropic.Anthropic(api_key=key, max_retries=1, timeout=30)
+    client = anthropic.Anthropic(api_key=key, max_retries=1, timeout=60)
     # Server-side fallback exists only on the beta endpoint.
     extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if fallback else {}
     messages = client.beta.messages if fallback else client.messages
@@ -43,12 +44,16 @@ def ask(model: str, content: list[dict], out: type[T], fallback: bool = False) -
     return reply.parsed_output
 
 
-def _valid(value: str | None, parse) -> str | None:
+def _valid(value: str | None, parse, fmt) -> str | None:
+    """Canonical form (the model may answer "14" or "20261103"), None when unparsable."""
     try:
-        parse(value)
+        return fmt(parse(value))
     except (TypeError, ValueError):
         return None
-    return value
+
+
+def _fold(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c)).casefold()
 
 
 def search(db: Session, organization: str, text: str) -> SearchOut:
@@ -64,22 +69,23 @@ def search(db: Session, organization: str, text: str) -> SearchOut:
         "- Si un équipement demandé désigne la même chose qu'un équipement connu, donne le nom connu exact "
         "(une télé est un « Écran »).\n"
         "- type : meeting_room pour une salle de réunion, individual_booth pour une bulle ou une cabine.\n"
+        "- date au format AAAA-MM-JJ, time au format HH:MM, duration_min en minutes.\n"
         "- Mets null (ou une liste vide) pour ce que la phrase ne dit pas.\n"
         f"Phrase : {text}"
     )
     found = ask(get_settings().claude_search_model, [{"type": "text", "text": prompt}], SearchCriteria)
-    by_name = {name.casefold(): name for name in known}
+    by_name = {_fold(name): name for name in known}
     matched: list[str] = []
     unmatched: list[str] = []
     for item in found.equipment:
-        name = by_name.get(item.casefold())
+        name = by_name.get(_fold(item))
         if name is None:
             unmatched.append(item)
         elif name not in matched:
             matched.append(name)
     return SearchOut(
         **found.model_dump(exclude={"equipment", "date", "time"}), equipment=matched, unmatched=unmatched,
-        date=_valid(found.date, date.fromisoformat), time=_valid(found.time, time.fromisoformat),
+        date=_valid(found.date, date.fromisoformat, date.isoformat), time=_valid(found.time, time.fromisoformat, lambda t: t.strftime("%H:%M")),
     )
 
 

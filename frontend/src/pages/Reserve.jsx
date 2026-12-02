@@ -88,7 +88,7 @@ export function Reserve({ me }) {
   // The type filter also hides the previous type's spaces until the new fetch lands.
   const spaces = (data?.spaces ?? []).filter((s) => s.type === c.type)
   const floors = [...new Set(spaces.map((s) => s.floor))].sort((a, b) => a - b)
-  const equipment = [...new Set(spaces.flatMap((s) => s.equipment ?? []))].sort()
+  const equipment = [...new Set([...spaces.flatMap((s) => s.equipment ?? []), ...c.eq])].sort()
   const bounds = (s) => [s.min_duration_min ?? DURATIONS[c.type][0], s.max_duration_min ?? DURATIONS[c.type][1]]
   // Stepper range: widest effective bounds among the type's spaces (spec defaults before they load).
   const ranges = spaces.length ? spaces.map(bounds) : [DURATIONS[c.type]]
@@ -127,8 +127,8 @@ export function Reserve({ me }) {
       if (time) patch.time = time
       if (date || time) said.push([date && fmtLongDay(fromParis(date, '12:00').toISOString()), time && time.replace(/^0/, '').replace(':', ' h ').replace(/ h 00$/, ' h')].filter(Boolean).join(' à '))
       if (r.duration_min) {
-        const [lo, hi] = DURATIONS[type]
-        patch.dur = Math.min(hi, Math.max(lo, Math.round(r.duration_min / 5) * 5))
+        const [dlo, dhi] = type === c.type ? [lo, hi] : DURATIONS[type] // same bounds as the stepper
+        patch.dur = Math.min(dhi, Math.max(dlo, Math.round(r.duration_min / 5) * 5))
         said.push(`pendant ${fmtDuration(patch.dur)}`)
       }
       set(patch)
@@ -290,8 +290,9 @@ export function Reserve({ me }) {
           <input className="input" aria-label="Recherche en langage courant" maxLength={300} value={text} onChange={(e) => setText(e.target.value)}
             placeholder="Ex. une salle pour 3 avec un écran demain à 14 h" />
           <Button type="submit" variant="p" busy={asking} disabled={!text.trim()}>Chercher</Button>
-          {heard && (heard.said.length > 0 || heard.unmatched.length > 0) && (
+          {heard && (
             <p className="muted" role="status">
+              {!heard.said.length && !heard.unmatched.length && 'Rien compris : précisez le type, l’heure ou l’équipement.'}
               {heard.said.length > 0 && <>Compris : {heard.said.join(' · ')}</>}
               {heard.unmatched.length > 0 && <>{heard.said.length > 0 && <br />}Pas trouvé ici : {heard.unmatched.join(', ')}</>}
             </p>
