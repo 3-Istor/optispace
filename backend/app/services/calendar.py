@@ -4,11 +4,11 @@ The URL comes from a user, so every hop is resolved here, checked as public, and
 requested on the verified IP: the Host header and the TLS SNI/certificate check keep the
 hostname, and a second DNS answer can no longer redirect the connection.
 """
+import asyncio
 import hashlib
 import ipaddress
 import secrets
 import socket
-import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
@@ -27,7 +27,10 @@ PARIS = ZoneInfo("Europe/Paris")
 MAX_BYTES = 2 * 1024 * 1024
 MAX_REDIRECTS = 3
 TIMEOUT_S = 5
-MAX_RECURRING = 500
+MAX_RECURRING = 200
+MAX_RECURRENCE_AGE = timedelta(days=5 * 365)
+SLOW_FREQ = {"SECONDLY", "MINUTELY", "HOURLY"}
+BY_TIME = {"BYHOUR", "BYMINUTE", "BYSECOND"}
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
 COMPATIBLE = ipaddress.ip_network("::/96")
 
@@ -43,7 +46,7 @@ def _public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return address.is_global and not address.is_multicast
 
 
-def _pin(url: str) -> tuple[str, httpx.URL, str, str]:
+async def _pin(url: str) -> tuple[str, httpx.URL, str, str]:
     """(normalised https URL, URL on the verified IP, Host header, hostname) or CALENDAR_URL_INVALID."""
     try:
         parsed = httpx.URL(url)
@@ -55,7 +58,7 @@ def _pin(url: str) -> tuple[str, httpx.URL, str, str]:
     if parsed.scheme.lower() != "https" or not host or parsed.port not in (None, 443):
         raise DomainError(422, "CALENDAR_URL_INVALID")
     try:
-        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        infos = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     except OSError:
         raise DomainError(502, "CALENDAR_UNREACHABLE") from None
     addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
@@ -65,16 +68,13 @@ def _pin(url: str) -> tuple[str, httpx.URL, str, str]:
     return str(parsed), parsed.copy_with(host=str(addresses[0])), host_header, host
 
 
-def _download(url: str, transport: httpx.BaseTransport | None) -> bytes:
-    deadline = time.monotonic() + TIMEOUT_S  # httpx's timeout is per phase; this one is total
+async def _download(url: str, transport: httpx.AsyncBaseTransport | None) -> bytes:
     headers = {"Accept-Encoding": "identity"}  # no compression: the size cap counts what is parsed
-    with httpx.Client(transport=transport, timeout=TIMEOUT_S, follow_redirects=False, trust_env=False) as client:
+    async with httpx.AsyncClient(transport=transport, follow_redirects=False, trust_env=False) as client:
         for _ in range(MAX_REDIRECTS + 1):
-            if time.monotonic() > deadline:
-                raise DomainError(502, "CALENDAR_UNREACHABLE")
-            url, pinned, host_header, hostname = _pin(url)
+            url, pinned, host_header, hostname = await _pin(url)
             try:
-                with client.stream(
+                async with client.stream(
                     "GET", pinned, headers={**headers, "Host": host_header}, extensions={"sni_hostname": hostname},
                 ) as response:
                     if response.is_redirect and "location" in response.headers:
@@ -83,9 +83,7 @@ def _download(url: str, transport: httpx.BaseTransport | None) -> bytes:
                     if not response.is_success:
                         raise DomainError(502, "CALENDAR_UNREACHABLE")
                     body = bytearray()
-                    for chunk in response.iter_raw():
-                        if time.monotonic() > deadline:
-                            raise DomainError(502, "CALENDAR_UNREACHABLE")
+                    async for chunk in response.aiter_raw():
                         body += chunk
                         if len(body) > MAX_BYTES:
                             raise DomainError(502, "CALENDAR_UNREADABLE")
@@ -95,20 +93,29 @@ def _download(url: str, transport: httpx.BaseTransport | None) -> bytes:
     raise DomainError(502, "CALENDAR_UNREACHABLE")
 
 
-def _drop_bombs(cal: icalendar.Calendar) -> None:
-    """dateutil walks a rule from its DTSTART: drop the rules that make that walk long, and cap their count."""
-    kept, recurring = [], 0
-    for component in cal.subcomponents:
-        rules = component.get("RRULE") if component.name == "VEVENT" else None
+def _guarded(cal: icalendar.Calendar, start: datetime) -> icalendar.Calendar:
+    """A clean copy: time zones plus the VEVENTs found at any depth (the expander walks recursively) whose
+    recurrence is cheap. dateutil walks a rule from its DTSTART, so slow rules and old starts are dropped."""
+    clean = icalendar.Calendar()
+    for key, value in cal.items():
+        clean[key] = value
+    for zone in cal.walk("VTIMEZONE"):
+        clean.add_component(zone)
+    recurring = 0
+    for event in cal.walk("VEVENT"):
+        rules = event.get("RRULE")
         if rules is not None:
             rules = rules if isinstance(rules, list) else [rules]
-            start = component.get("DTSTART")
-            too_fast = any(set(map(str, r.get("FREQ", []))) & {"SECONDLY", "MINUTELY", "HOURLY"} for r in rules)
-            if too_fast or start is None or start.dt.year < 2000 or recurring >= MAX_RECURRING:
+            first = event.get("DTSTART").dt
+            first = first if isinstance(first, datetime) else datetime.combine(first, datetime.min.time())
+            first = first if first.tzinfo else first.replace(tzinfo=timezone.utc)
+            slow = any(set(map(str, r.get("FREQ", []))) & SLOW_FREQ or set(r) & BY_TIME for r in rules)
+            if slow or first < start - MAX_RECURRENCE_AGE or recurring >= MAX_RECURRING:
                 continue
             recurring += 1
-        kept.append(component)
-    cal.subcomponents = kept
+        event.subcomponents = [c for c in event.subcomponents if c.name == "VALARM"]
+        clean.add_component(event)
+    return clean
 
 
 def _utc(value: datetime) -> datetime:
@@ -119,17 +126,21 @@ def _utc(value: datetime) -> datetime:
 
 
 def fetch_busy(
-    url: str, start: datetime, end: datetime, *, transport: httpx.BaseTransport | None = None,
+    url: str, start: datetime, end: datetime, *, transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[tuple[datetime, datetime]]:
-    """Busy slots of the iCalendar at `url` between `start` and `end`, sorted, aware UTC."""
-    body = _download(url, transport)
+    """Busy slots of the iCalendar at `url` between `start` and `end`, sorted, aware UTC.
+    Sync on purpose (routes are sync, so this runs in a worker thread): one deadline covers DNS, every hop,
+    headers and body."""
+    try:
+        body = asyncio.run(asyncio.wait_for(_download(url, transport), TIMEOUT_S))
+    except TimeoutError:
+        raise DomainError(502, "CALENDAR_UNREACHABLE") from None
     try:
         cal = icalendar.Calendar.from_ical(body)
         if cal.name != "VCALENDAR":
             raise ValueError("not a calendar")
-        _drop_bombs(cal)
         slots = []
-        for event in recurring_ical_events.of(cal).between(start, end):
+        for event in recurring_ical_events.of(_guarded(cal, start)).between(start, end):
             if str(event.get("TRANSP", "")).upper() == "TRANSPARENT" or str(event.get("STATUS", "")).upper() == "CANCELLED":
                 continue
             first, last = event.start, event.end

@@ -1,5 +1,7 @@
+import asyncio
 import hashlib
 import socket
+import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -39,11 +41,11 @@ def resolve_to(monkeypatch, *ips):
     monkeypatch.setattr(socket, "getaddrinfo", fake)
 
 
-class Chunks(httpx.SyncByteStream):
+class Chunks(httpx.AsyncByteStream):
     def __init__(self, data):
         self.data = data
 
-    def __iter__(self):
+    async def __aiter__(self):
         for i in range(0, len(self.data), 65536):
             yield self.data[i:i + 65536]
 
@@ -310,56 +312,87 @@ def test_feed_content(client, db):
 
 # --- Hardening
 
-class Slow(httpx.SyncByteStream):
-    def __init__(self, clock, chunks=1000):
-        self.clock, self.chunks = clock, chunks
-
-    def __iter__(self):
-        for _ in range(self.chunks):
-            self.clock[0] += 1
-            yield b" "
+class Forever(httpx.AsyncByteStream):
+    async def __aiter__(self):
+        yield b" "
+        await asyncio.sleep(3600)
 
 
-def test_total_deadline_stops_trickling_server(monkeypatch):
-    clock = [1000.0]
-    monkeypatch.setattr(calendar.time, "monotonic", lambda: clock[0])
-    t = httpx.MockTransport(lambda r: httpx.Response(200, stream=Slow(clock)))
+@pytest.fixture
+def short_deadline(monkeypatch):
+    monkeypatch.setattr(calendar, "TIMEOUT_S", 0.2)
+
+
+def test_deadline_covers_a_stalled_body(short_deadline):
+    t = httpx.MockTransport(lambda r: httpx.Response(200, stream=Forever()))
     assert code_of(lambda: busy(transport=t)) == (502, "CALENDAR_UNREACHABLE")
 
 
-def test_deadline_checked_before_each_hop(monkeypatch):
-    clock = [1000.0]
-    monkeypatch.setattr(calendar.time, "monotonic", lambda: clock[0])
-
-    def handler(request):
-        clock[0] += 6
-        return httpx.Response(302, headers={"Location": "/next"})
+def test_deadline_covers_response_headers(short_deadline):
+    async def handler(request):
+        await asyncio.sleep(3600)
 
     assert code_of(lambda: busy(transport=httpx.MockTransport(handler))) == (502, "CALENDAR_UNREACHABLE")
+
+
+def test_deadline_covers_dns(short_deadline, monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: time.sleep(1))
+    assert code_of(lambda: busy(transport=ok(ics()))) == (502, "CALENDAR_UNREACHABLE")
+
+
+def test_deadline_spans_all_hops(short_deadline):
+    hops = []
+
+    async def handler(request):
+        hops.append(1)
+        await asyncio.sleep(0.09)
+        if len(hops) <= 2:
+            return httpx.Response(302, headers={"Location": "/next"})
+        return streamed(ics())
+
+    assert code_of(lambda: busy(transport=httpx.MockTransport(handler))) == (502, "CALENDAR_UNREACHABLE")
+    assert len(hops) == 3  # the third answer arrived, only the total deadline refused it
 
 
 def test_recurrence_bombs_dropped():
     bomb = vevent("b", ":20261103T100000Z", ":20261103T100001Z", "RRULE:FREQ=SECONDLY\r\n")
     hourly = vevent("h", ":20261103T100000Z", ":20261103T100001Z", "RRULE:FREQ=HOURLY\r\n")
-    ancient = vevent("a", ":19000101T100000Z", ":19000101T110000Z", "RRULE:FREQ=DAILY\r\n")
     good = vevent("g", ":20261105T100000Z", ":20261105T110000Z")
-    assert busy(transport=ok(ics(bomb, hourly, ancient, good))) == [(utc(5, 10), utc(5, 11))]
+    assert busy(transport=ok(ics(bomb, hourly, good))) == [(utc(5, 10), utc(5, 11))]
 
 
-def test_recurring_events_capped_at_500():
-    events = [vevent(f"r{i}", ":20261103T100000Z", ":20261103T110000Z", "RRULE:FREQ=WEEKLY\r\n") for i in range(501)]
-    assert len(busy(transport=ok(ics(*events)))) == 500
+def test_nested_vevent_is_guarded_too():
+    bomb = vevent("b", ":20261103T100000Z", ":20261103T100001Z", "RRULE:FREQ=SECONDLY\r\n")
+    assert busy(transport=ok(ics("BEGIN:X-WRAP\r\n" + bomb + "END:X-WRAP\r\n"))) == []
+
+
+@pytest.mark.parametrize("rule", ["FREQ=DAILY;BYHOUR=1,2,3", "FREQ=DAILY;BYMINUTE=0,1", "FREQ=DAILY;BYSECOND=0,1"])
+def test_by_time_rules_dropped(rule):
+    assert busy(transport=ok(ics(vevent("x", ":20261103T100000Z", ":20261103T110000Z", f"RRULE:{rule}\r\n")))) == []
+
+
+def test_old_recurring_events_ignored_past_five_years():
+    old = vevent("o", ":20201001T100000Z", ":20201001T110000Z", "RRULE:FREQ=DAILY\r\n")
+    recent = vevent("r", ":20221102T100000Z", ":20221102T110000Z", "RRULE:FREQ=WEEKLY\r\n")
+    assert busy(transport=ok(ics(old, recent))) == [(utc(4, 10), utc(4, 11))]
+
+
+def test_recurring_events_capped_at_200():
+    events = [vevent(f"r{i}", ":20261103T100000Z", ":20261103T110000Z", "RRULE:FREQ=WEEKLY\r\n") for i in range(201)]
+    assert len(busy(transport=ok(ics(*events)))) == 200
 
 
 def test_gzip_is_not_requested_nor_expanded():
     import gzip
 
     seen = []
+    padded = ics(vevent("p", ":20261103T100000Z", ":20261103T110000Z", "DESCRIPTION:" + "a" * 1_500_000 + "\r\n"))
 
     def handler(request):
         seen.append(request)
-        return streamed(gzip.compress(b"\0" * (3 * 1024 * 1024)), {"Content-Encoding": "gzip"})
+        return streamed(gzip.compress(padded.encode()), {"Content-Encoding": "gzip"})
 
+    # Decoded, this is a valid 1.5 MB calendar (under the cap): only counting raw bytes refuses it.
     assert code_of(lambda: busy(transport=httpx.MockTransport(handler))) == (502, "CALENDAR_UNREADABLE")
     assert seen[0].headers["accept-encoding"] == "identity"
 
