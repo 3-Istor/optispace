@@ -290,6 +290,7 @@ export function Reserve({ me }) {
         </div>
       </section>
 
+      {linked && <p className="muted cal-lg"><i />Pointillés : vous êtes occupé (votre agenda)</p>}
       <section aria-label="Résultats" className="stack">{results}</section>
 
       {week && startAt && (

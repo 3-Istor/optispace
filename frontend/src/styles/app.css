@@ -411,3 +411,5 @@ dialog.modal.cal[open]{display:flex;flex-direction:column;max-height:calc(100dvh
 .wk-lg i{position:static;display:inline-block;width:14px;height:10px;border-radius:3px}
 .wk-lg i.me{border:1.5px dashed #64748B;box-sizing:border-box;background:transparent}
 .wk-lg i.wk-busy{background:repeating-linear-gradient(135deg,#5B6575 0 6px,#66707F 6px 12px)}
+.cal-lg{display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px}
+.cal-lg i{width:14px;height:10px;border:1.5px dashed #64748B;border-radius:3px;box-sizing:border-box}

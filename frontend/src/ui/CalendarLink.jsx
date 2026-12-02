@@ -60,38 +60,56 @@ const SUBSCRIBE = {
   </ol>,
 }
 
-function Wizard({ me, onClose }) {
+function Wizard({ me, onClose, refresh }) {
   const ref = useRef(null)
   const id = useId()
   const [s, setS] = useState(0)
   const [provider, setProvider] = useState(me.calendar.source_provider ?? 'outlook')
-  const [want, setWant] = useState({ in: true, out: true })
+  const [want, setWant] = useState({ in: !me.calendar.source_linked, out: !me.calendar.feed_linked })
   const [url, setUrl] = useState('')
   const [check, setCheck] = useState(null) // { n } after a successful PUT, { err } otherwise
   const [skipped, setSkipped] = useState(false) // provider's "can't find it" details opened: the step may be passed
   const [busy, setBusy] = useState(false)
   const [token, setToken] = useState(null)
   const [copied, setCopied] = useState(false)
-  useEffect(() => { ref.current.showModal() }, [])
+  const body = useRef(null)
+  const alive = useRef(true) // a response landing after the dialog closed only refreshes `me`
+  useEffect(() => { ref.current.showModal(); return () => { alive.current = false } }, [])
+  useEffect(() => {
+    const h = body.current.querySelector('.cal-q')
+    h.tabIndex = -1
+    h.focus()
+  }, [s])
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(t)
+  }, [copied])
 
   const path = [0, ...(want.in ? [1] : []), ...(want.out ? [2] : []), 3]
   const i = path.indexOf(s)
-  const feedUrl = token && `${location.origin}/api/v1/calendar.ics?token=${token}`
-  const appleUrl = token && `webcal://${location.host}/api/v1/calendar.ics?token=${token}`
-  const canNext = s === 0 ? want.in || want.out : s === 1 ? check?.n !== undefined || skipped : s === 2 ? !!token : true
+  const feedUrl = token && `${location.origin}/api/v1/calendar.ics?token=${encodeURIComponent(token)}`
+  const appleUrl = token && `webcal://${location.host}/api/v1/calendar.ics?token=${encodeURIComponent(token)}`
+  const canNext = s === 0 ? want.in || want.out : s === 1 ? check?.n !== undefined || (skipped && want.out) : s === 2 ? !!token : true
 
   async function verify() {
     setBusy(true)
+    let r
     try {
-      setCheck({ n: (await api.put('/me/calendar/source', { url: url.trim(), provider })).busy_next_7_days })
+      r = { n: (await api.put('/me/calendar/source', { url: url.trim(), provider })).busy_next_7_days }
     } catch (e) {
-      setCheck({ err: errorText(e) })
+      r = { err: errorText(e) }
     }
+    if (!alive.current) return refresh()
+    setCheck(r)
     setBusy(false)
   }
   async function createFeed() {
     setBusy(true)
-    try { setToken((await api.post('/me/calendar/feed')).token) } catch (e) { toast(errorText(e), 'err') }
+    let t = null
+    try { t = (await api.post('/me/calendar/feed')).token } catch (e) { if (alive.current) toast(errorText(e), 'err') }
+    if (!alive.current) return refresh()
+    setToken(t)
     setBusy(false)
   }
   async function copy() {
@@ -109,7 +127,8 @@ function Wizard({ me, onClose }) {
           {[0, 1, 2, 3].map((k) => <i key={k} className={k <= Math.round(i / (path.length - 1) * 3) ? 'on' : ''} />)}
         </div>
       </div>
-      <div className="cal-b" key={s}>
+      <div className="cal-b" key={s} ref={body}>
+        <span className="sr-only" role="status">Étape {i + 1} sur {path.length}</span>
         {s === 0 && <>
           <p className="cal-q">Quel agenda utilisez-vous ?</p>
           <div className="cal-prov" role="radiogroup" aria-label="Fournisseur">
@@ -140,12 +159,14 @@ function Wizard({ me, onClose }) {
         {s === 2 && <>
           <p className="cal-q">1. Créez votre lien d’abonnement</p>
           <p className="muted" style={{ fontSize: 13.5 }}>Ce lien est personnel : ne le partagez pas. Vous pourrez le remplacer depuis le Profil.</p>
+          {me.calendar.feed_linked && !token && <p className="cal-warn">Votre lien actuel cessera de fonctionner : il faudra remplacer l’abonnement dans votre agenda.</p>}
           <div className="cal-copy">
             {token ? <>
               <input className="input" readOnly aria-label="Lien d’abonnement" value={feedUrl} onFocus={(e) => e.target.select()} />
               <Button onClick={copy}>{copied ? 'Copié' : 'Copier'}</Button>
+              <span className="sr-only" role="status">{copied && 'Copié'}</span>
               {provider === 'apple' && <a className="btn btn-p" href={appleUrl}>Ouvrir dans Calendrier</a>}
-            </> : <Button variant="p" busy={busy} onClick={createFeed}>Créer mon lien</Button>}
+            </> : <Button variant="p" busy={busy} onClick={createFeed}>{me.calendar.feed_linked ? 'Remplacer mon lien' : 'Créer mon lien'}</Button>}
           </div>
           <p className="cal-q">2. Abonnez-vous</p>
           {SUBSCRIBE[provider]}
@@ -210,9 +231,9 @@ export function CalendarCard({ me, setMe }) {
         <Button variant="p" onClick={() => setOpen(true)}>{linked ? 'Modifier' : 'Lier mon agenda'}</Button>
         {linked && <Button variant="g" onClick={() => setConfirm(true)}>Délier</Button>}
       </div>
-      {open && <Wizard me={me} onClose={() => { setOpen(false); refresh() }} />}
+      {open && <Wizard me={me} refresh={refresh} onClose={() => { setOpen(false); refresh() }} />}
       <ConfirmDialog open={confirm} title="Délier mon agenda ?" confirmLabel="Délier" danger busy={busy} onConfirm={unlink} onCancel={() => setConfirm(false)}>
-        Le lien enregistré est effacé et l’ancien lien d’abonnement cesse de fonctionner.
+        {[cal.source_linked && 'Le lien de votre agenda est effacé.', cal.feed_linked && 'Votre lien d’abonnement cesse de fonctionner.'].filter(Boolean).join(' ')}
       </ConfirmDialog>
     </section>
   )
