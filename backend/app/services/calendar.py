@@ -36,7 +36,8 @@ WORKER = Path(__file__).with_name("ical_worker.py")
 WORKER_TIMEOUT_S = 3  # also the child's CPU limit
 # Measured peak of the child on a 2 MB calendar (about 25k events): 82 MB resident. The pod has 256Mi.
 WORKER_MEMORY = 128 * 1024 * 1024
-_workers = threading.BoundedSemaphore(2)
+# ponytail: one child at a time keeps a worst case (~82 MB) inside the pod; raise with the memory limit.
+_workers = threading.BoundedSemaphore(1)
 # DNS runs here, not in asyncio's default executor, whose shutdown would wait for a stuck lookup.
 _dns = ThreadPoolExecutor(max_workers=4)
 NAT64 = ipaddress.ip_network("64:ff9b::/96")

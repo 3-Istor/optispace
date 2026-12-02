@@ -437,12 +437,11 @@ def test_worker_memory_limit_applies(monkeypatch):
 
 def test_worker_slots_are_bounded(monkeypatch):
     monkeypatch.setattr(calendar, "WORKER_TIMEOUT_S", 0.2)
-    held = [calendar._workers.acquire(), calendar._workers.acquire()]
+    assert calendar._workers.acquire(timeout=1)
     try:
         assert code_of(lambda: busy(transport=ok(ics()))) == (502, "CALENDAR_UNREACHABLE")
     finally:
-        for _ in held:
-            calendar._workers.release()
+        calendar._workers.release()
 
 
 def test_malformed_event_is_skipped():
