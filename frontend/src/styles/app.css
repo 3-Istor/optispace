@@ -92,6 +92,9 @@ dialog.modal.wk{width:min(680px,calc(100% - 24px))}
 
 /* Criteria: one wrapping row; phones put date, start and duration on one line and fold the filters */
 .crit{padding:16px 18px;display:flex;flex-wrap:wrap;align-items:flex-end;gap:18px}
+.ai-ask{flex-basis:100%;display:flex;gap:10px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid #EEF1F5}
+.ai-ask .input{flex:1 1 0;min-width:0}
+.ai-ask p{flex-basis:100%;margin:0;font-size:13px}
 .filt{display:contents}
 .filt-t{display:none}
 .filt-n{background:#1E56D6;color:#FFFFFF;border-radius:99px;font-size:11px;padding:1px 7px;margin-left:6px}
@@ -148,6 +151,46 @@ dialog.drawer::backdrop{background:rgba(14,23,38,.28)}
 /* Confirmation dialog (native <dialog>, centered by the browser) */
 dialog.modal{width:min(420px,calc(100% - 32px));box-sizing:border-box;border:1px solid #E4E8EE;border-radius:12px;padding:24px;color:inherit;box-shadow:0 24px 60px rgba(14,23,38,.25)}
 dialog.modal::backdrop{background:rgba(14,23,38,.35)}
+/* Voice search: listening screen. The logo's dot lights up while listening, its S draws while searching. */
+.ai-ask .icon-btn{width:36px;height:36px}
+@media (max-width:640px),(pointer:coarse){.ai-ask .icon-btn{width:38px;height:38px}}
+dialog.voice{width:min(400px,calc(100% - 32px));padding:20px 20px 14px}
+.v-body{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;min-height:250px}
+.v-body h2{font-size:18px}
+.v-body p{margin:0}
+.v-hint{font-size:13px;max-width:30ch}
+.v-heard{font-size:16px;min-height:24px;max-width:30ch;overflow-wrap:anywhere}
+.v-heard span{color:#8A94A3}
+.v-err{color:#B4232A}
+.v-acts{display:flex;gap:8px;justify-content:center;margin-top:12px;padding-top:12px;border-top:1px solid #EEF1F5}
+.v-orb{position:relative;width:150px;height:150px;display:grid;place-items:center;flex:none}
+.v-orb svg{position:relative;width:76px;height:76px}
+.v-disc,.v-rg{position:absolute;inset:22px;border-radius:50%}
+.v-disc{background:#F3F7FE;border:1px solid #E1EAFB;transition:background-color var(--t2) var(--e-out),border-color var(--t2) var(--e-out)}
+.v-rg{border:2px solid #38B6FF;opacity:0}
+.v-dot{fill:#38B6FF;transform-box:fill-box;transform-origin:center;transition:fill var(--t2) var(--e-out)}
+.v-orb.idle .v-dot{fill:#C9D3DF}
+.v-s{stroke-dasharray:1}
+.v-orb.live .v-disc{background:#EAF6FF;border-color:#BFE6FF}
+.v-orb.live .v-rg{animation:v-ring calc(var(--t3) * 3) var(--e-out) infinite}
+.v-orb.live .v-rg:nth-child(2){animation-delay:var(--t3)}
+.v-orb.live .v-rg:nth-child(3){animation-delay:calc(var(--t3) * 2)}
+.v-orb.loud .v-rg{animation-duration:calc(var(--t3) * 2)}
+.v-orb.live .v-dot{animation:v-glow calc(var(--t3) * 2.5) var(--e-trace) infinite alternate}
+.v-orb.draw .v-s{animation:v-draw calc(var(--t3) * 2) var(--e-trace) infinite}
+@keyframes v-ring{from{transform:scale(1);opacity:.55}to{transform:scale(1.45);opacity:0}}
+@keyframes v-glow{to{transform:scale(1.18)}}
+@keyframes v-draw{0%{stroke-dashoffset:1}60%,100%{stroke-dashoffset:0}}
+@media (prefers-reduced-motion:reduce){
+  .v-orb .v-rg,.v-orb .v-dot,.v-orb .v-s{animation:none!important}
+  .v-orb.live .v-rg:first-of-type{opacity:.4}
+}
+@media (max-width:640px){
+  dialog.voice{width:100%;max-width:none;height:100%;max-height:none;border:0;border-radius:0;padding:24px 16px calc(14px + env(safe-area-inset-bottom,0px))}
+  dialog.voice[open]{display:flex;flex-direction:column}
+  .v-body{flex:1;justify-content:center}
+  .v-acts .btn{flex:1}
+}
 .summary{display:grid;grid-template-columns:minmax(0,90px) minmax(0,1fr);gap:8px 14px;margin:0;font-size:14px}
 .summary dd{margin:0;color:#0E1726;font-weight:500}
 
@@ -253,6 +296,7 @@ dialog.drawer-wide{width:600px}
   .room .room-acts>.btn{width:auto}
   .crit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:10px;padding:12px}
   .crit .input{width:100%;min-width:0}
+  .ai-ask{grid-column:1/-1}
   .dur-v{min-width:48px}
   .filt-t{display:inline-flex;justify-content:flex-start}
   .filt{display:none}

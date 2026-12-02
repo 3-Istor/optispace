@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { errorText, floorLabel, SPACE_STATES, SPACE_TYPES } from '../messages.js'
 import { useRoute } from '../router.jsx'
@@ -13,6 +13,7 @@ import { Roll, Seg, Tick } from '../ui/motion.jsx'
 import { PageHeader } from '../ui/Shell.jsx'
 import { StatusBadge } from '../ui/StatusBadge.jsx'
 import { toast } from '../ui/Toast.jsx'
+import { SpeechRecognition, VoiceDialog } from '../ui/Voice.jsx'
 import { dayWindow, fetchBusy, Slots, Strip, Week } from './Slots.jsx'
 
 // Spec §3 type defaults as [min, max, initial] minutes, used until /spaces gives each space's
@@ -43,12 +44,20 @@ export function Reserve({ me }) {
   const [week, setWeek] = useState(null) // space whose week is open
   const [filtersOpen, setFiltersOpen] = useState(false) // phones fold floor, capacity and equipment
 
+  const [text, setText] = useState('')
+  const [asking, setAsking] = useState(false)
+  const [heard, setHeard] = useState(null) // what the last sentence was understood as
+  const [listening, setListening] = useState(false)
+
+  const typeRef = useRef(null) // latest type, to drop an answer that arrives after a type switch
+
   const set = (patch) => {
     setC((prev) => ({ ...prev, ...patch }))
     setBooked([])
     setAlertSet(false)
   }
 
+  typeRef.current = c.type
   const start = c.date && c.time ? fromParis(c.date, ceilTime(c.time)) : new Date(NaN)
   const startAt = isNaN(start) ? null : start.toISOString()
   const endAt = startAt && new Date(+start + c.dur * 60000).toISOString()
@@ -81,7 +90,7 @@ export function Reserve({ me }) {
   // The type filter also hides the previous type's spaces until the new fetch lands.
   const spaces = (data?.spaces ?? []).filter((s) => s.type === c.type)
   const floors = [...new Set(spaces.map((s) => s.floor))].sort((a, b) => a - b)
-  const equipment = [...new Set(spaces.flatMap((s) => s.equipment ?? []))].sort()
+  const equipment = [...new Set([...spaces.flatMap((s) => s.equipment ?? []), ...c.eq])].sort()
   const bounds = (s) => [s.min_duration_min ?? DURATIONS[c.type][0], s.max_duration_min ?? DURATIONS[c.type][1]]
   // Stepper range: widest effective bounds among the type's spaces (spec defaults before they load).
   const ranges = spaces.length ? spaces.map(bounds) : [DURATIONS[c.type]]
@@ -97,6 +106,47 @@ export function Reserve({ me }) {
   const nFilters = (c.cap ? 1 : 0) + (c.floor === '' ? 0 : 1) + c.eq.length
   // Free spaces first, then the ones taken on the slot.
   const listed = [...spaces].sort((a, b) => isFree(b) - isFree(a) || a.name.localeCompare(b.name, 'fr'))
+
+  // Free-text search: one patch from the model's criteria; nulls leave the criteria as they are.
+  // `live` (voice) turns false when the user cancelled: the answer is then dropped.
+  async function ask(sentence, live = () => true) {
+    setAsking(true)
+    const asked = c.type
+    try {
+      const r = await api.post('/ai/search', { text: sentence.trim() })
+      if (typeRef.current !== asked || !live()) return
+      const type = r.type ?? c.type
+      const patch = r.type && r.type !== c.type ? { type, dur: DURATIONS[type][2], cap: 0, floor: '', eq: [] } : {}
+      const said = []
+      if (r.type) said.push(SPACE_TYPES[type])
+      if (r.capacity && type === 'meeting_room') { patch.cap = r.capacity; said.push(`${r.capacity}+ personnes`) }
+      if (r.equipment.length) { patch.eq = r.equipment; said.push(r.equipment.join(' · ')) }
+      const today = toParis(new Date()).date
+      const past = !!r.date && r.date < today // a past date drops its time too
+      const date = r.date && !past ? r.date : null
+      const time = r.time && !past ? ceilTime(r.time) : null
+      if (date) patch.date = date
+      if (time) patch.time = time
+      if (date || time) said.push([date && fmtLongDay(fromParis(date, '12:00').toISOString()), time && time.replace(/^0/, '').replace(':', ' h ').replace(/ h 00$/, ' h')].filter(Boolean).join(' à '))
+      if (r.duration_min) {
+        const [dlo, dhi] = type === c.type ? [lo, hi] : DURATIONS[type] // same bounds as the stepper
+        patch.dur = Math.min(dhi, Math.max(dlo, Math.round(r.duration_min / 5) * 5))
+        said.push(`pendant ${fmtDuration(patch.dur)}`)
+      }
+      set(patch)
+      if (patch.cap || patch.eq?.length) setFiltersOpen(true)
+      setHeard({ said, unmatched: past ? [...r.unmatched, 'date passée'] : r.unmatched })
+    } catch (err) {
+      if (live()) toast(errorText(err), 'err')
+    } finally {
+      setAsking(false)
+    }
+  }
+
+  async function heardText(spoken, live) {
+    setText(spoken)
+    await ask(spoken, live)
+  }
 
   async function book() {
     const s = pending
@@ -236,13 +286,30 @@ export function Reserve({ me }) {
       <PageHeader title="Réserver un espace">
         <Seg role="group" aria-label="Type d’espace">
           {Object.entries(SPACE_TYPES).map(([t, label]) => (
-            <button key={t} type="button" aria-pressed={c.type === t}
+            <button key={t} type="button" disabled={asking} aria-pressed={c.type === t}
               onClick={() => set({ type: t, dur: DURATIONS[t][2], cap: 0, floor: '', eq: [] })}>{label}</button>
           ))}
         </Seg>
       </PageHeader>
 
       <section className="card crit" aria-label="Critères">
+        <form className="ai-ask" onSubmit={(e) => { e.preventDefault(); ask(text) }}>
+          <input className="input" aria-label="Recherche en langage courant" maxLength={300} value={text} onChange={(e) => setText(e.target.value)}
+            placeholder="Ex. une salle pour 3 avec un écran demain à 14 h" />
+          {SpeechRecognition && (
+            <button type="button" className="step icon-btn" aria-label="Chercher à la voix" title="Chercher à la voix" disabled={asking} onClick={() => setListening(true)}>
+              <Icon d={ICONS.mic} size={18} />
+            </button>
+          )}
+          <Button type="submit" variant="p" busy={asking} disabled={!text.trim()}>Chercher</Button>
+          {heard && (
+            <p className="muted" role="status">
+              {!heard.said.length && !heard.unmatched.length && 'Rien compris : précisez le type, l’heure ou l’équipement.'}
+              {heard.said.length > 0 && <>Compris : {heard.said.join(' · ')}</>}
+              {heard.unmatched.length > 0 && <>{heard.said.length > 0 && <br />}Pas trouvé ici : {heard.unmatched.join(', ')}</>}
+            </p>
+          )}
+        </form>
         <label className="field"><span className="lbl">Date</span>
           <input className="input" type="date" required min={toParis(new Date()).date} value={c.date} onChange={(e) => set({ date: e.target.value })} />
         </label>
@@ -272,7 +339,7 @@ export function Reserve({ me }) {
           <div className="field" role="group" aria-labelledby="cap-l">
             <span className="lbl" id="cap-l">Participants</span>
             <Seg>
-              {CAPACITIES.map(([n, label]) => (
+              {(CAPACITIES.some(([n]) => n === c.cap) ? CAPACITIES : [...CAPACITIES, [c.cap, `${c.cap}+`]].sort((a, b) => a[0] - b[0])).map(([n, label]) => (
                 <button key={n} type="button" aria-pressed={c.cap === n} onClick={() => set({ cap: n })}>{label}</button>
               ))}
             </Seg>
@@ -297,6 +364,8 @@ export function Reserve({ me }) {
         <Week space={week} linked={linked} date={c.date} start={+start} dur={c.dur} onClose={() => setWeek(null)}
           onPick={(date, t) => { set({ date, time: toParis(new Date(t)).time }); setWeek(null) }} />
       )}
+
+      {SpeechRecognition && <VoiceDialog open={listening} onText={heardText} onClose={() => setListening(false)} />}
 
       <ConfirmDialog open={!!pending} title="Réserver cet espace ?" confirmLabel="Confirmer la réservation" cancelLabel="Retour"
         busy={!!busyId} onConfirm={book} onCancel={() => setPending(null)}>

@@ -21,6 +21,9 @@ secrets:
   enabled: true
   vaultPath: "project-iot/optispace"
   vaultRole: "iot-optispace-role"
+  # Names only: the CMP lists the missing ones with a link to Vault.
+  keys:
+    - ANTHROPIC_API_KEY
 
 imagePullSecrets:
   - name: app-registry
