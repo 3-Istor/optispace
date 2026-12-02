@@ -43,6 +43,10 @@ export function Reserve({ me }) {
   const [week, setWeek] = useState(null) // space whose week is open
   const [filtersOpen, setFiltersOpen] = useState(false) // phones fold floor, capacity and equipment
 
+  const [text, setText] = useState('')
+  const [asking, setAsking] = useState(false)
+  const [heard, setHeard] = useState(null) // what the last sentence was understood as
+
   const set = (patch) => {
     setC((prev) => ({ ...prev, ...patch }))
     setBooked([])
@@ -97,6 +101,38 @@ export function Reserve({ me }) {
   const nFilters = (c.cap ? 1 : 0) + (c.floor === '' ? 0 : 1) + c.eq.length
   // Free spaces first, then the ones taken on the slot.
   const listed = [...spaces].sort((a, b) => isFree(b) - isFree(a) || a.name.localeCompare(b.name, 'fr'))
+
+  // Free-text search: one patch from the model's criteria; nulls leave the criteria as they are.
+  async function ask(e) {
+    e.preventDefault()
+    setAsking(true)
+    try {
+      const r = await api.post('/ai/search', { text: text.trim() })
+      const type = r.type ?? c.type
+      const patch = r.type && r.type !== c.type ? { type, dur: DURATIONS[type][2], cap: 0, floor: '', eq: [] } : {}
+      const said = []
+      if (r.type) said.push(SPACE_TYPES[type])
+      if (r.capacity && type === 'meeting_room') { patch.cap = r.capacity; said.push(`${r.capacity} personnes`) }
+      if (r.equipment.length) { patch.eq = r.equipment; said.push(r.equipment.join(' · ')) }
+      const today = toParis(new Date()).date
+      const date = r.date && r.date >= today ? r.date : null
+      const time = r.time ? ceilTime(r.time) : null
+      if (date) patch.date = date
+      if (time) patch.time = time
+      if (date || time) said.push([date && fmtLongDay(fromParis(date, '12:00').toISOString()), time && time.replace(':', ' h ').replace(/ h 00$/, ' h')].filter(Boolean).join(' à '))
+      if (r.duration_min) {
+        const [lo, hi] = DURATIONS[type]
+        patch.dur = Math.min(hi, Math.max(lo, Math.round(r.duration_min / 5) * 5))
+        said.push(fmtDuration(patch.dur))
+      }
+      set(patch)
+      if (patch.cap || patch.eq?.length) setFiltersOpen(true)
+      setHeard({ said, unmatched: r.unmatched })
+    } catch (err) {
+      toast(errorText(err), 'err')
+    }
+    setAsking(false)
+  }
 
   async function book() {
     const s = pending
@@ -243,6 +279,17 @@ export function Reserve({ me }) {
       </PageHeader>
 
       <section className="card crit" aria-label="Critères">
+        <form className="ai-ask" onSubmit={ask}>
+          <input className="input" aria-label="Recherche en langage courant" maxLength={300} value={text} onChange={(e) => setText(e.target.value)}
+            placeholder="Ex. une salle pour 3 avec un écran demain à 14 h" />
+          <Button type="submit" variant="p" busy={asking} disabled={!text.trim()}>Chercher</Button>
+          {heard && (
+            <p className="muted" role="status">
+              {heard.said.length > 0 && <>Compris : {heard.said.join(' · ')}</>}
+              {heard.unmatched.length > 0 && <>{heard.said.length > 0 && <br />}Pas trouvé ici : {heard.unmatched.join(', ')}</>}
+            </p>
+          )}
+        </form>
         <label className="field"><span className="lbl">Date</span>
           <input className="input" type="date" required min={toParis(new Date()).date} value={c.date} onChange={(e) => set({ date: e.target.value })} />
         </label>
@@ -272,7 +319,7 @@ export function Reserve({ me }) {
           <div className="field" role="group" aria-labelledby="cap-l">
             <span className="lbl" id="cap-l">Participants</span>
             <Seg>
-              {CAPACITIES.map(([n, label]) => (
+              {(CAPACITIES.some(([n]) => n === c.cap) ? CAPACITIES : [...CAPACITIES, [c.cap, `${c.cap}+`]].sort((a, b) => a[0] - b[0])).map(([n, label]) => (
                 <button key={n} type="button" aria-pressed={c.cap === n} onClick={() => set({ cap: n })}>{label}</button>
               ))}
             </Seg>

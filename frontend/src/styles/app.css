@@ -92,6 +92,9 @@ dialog.modal.wk{width:min(680px,calc(100% - 24px))}
 
 /* Criteria: one wrapping row; phones put date, start and duration on one line and fold the filters */
 .crit{padding:16px 18px;display:flex;flex-wrap:wrap;align-items:flex-end;gap:18px}
+.ai-ask{flex-basis:100%;display:flex;gap:10px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1px solid #EEF1F5}
+.ai-ask .input{flex:1 1 0;min-width:0}
+.ai-ask p{flex-basis:100%;margin:0;font-size:13px}
 .filt{display:contents}
 .filt-t{display:none}
 .filt-n{background:#1E56D6;color:#FFFFFF;border-radius:99px;font-size:11px;padding:1px 7px;margin-left:6px}
@@ -253,6 +256,7 @@ dialog.drawer-wide{width:600px}
   .room .room-acts>.btn{width:auto}
   .crit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:10px;padding:12px}
   .crit .input{width:100%;min-width:0}
+  .ai-ask{grid-column:1/-1}
   .dur-v{min-width:48px}
   .filt-t{display:inline-flex;justify-content:flex-start}
   .filt{display:none}

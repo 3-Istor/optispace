@@ -22,6 +22,8 @@ const ERRORS = {
   CALENDAR_URL_INVALID: 'Ce lien n’est pas accepté : il doit commencer par https:// ou webcal:// et pointer vers un agenda en ligne.',
   CALENDAR_UNREACHABLE: 'Impossible de joindre cet agenda. Vérifiez le lien, ou réessayez plus tard.',
   CALENDAR_UNREADABLE: 'Ce lien ne renvoie pas un agenda lisible (.ics).',
+  AI_UNAVAILABLE: 'L’assistant IA n’est pas configuré sur ce serveur.',
+  AI_FAILED: 'L’assistant IA n’a pas pu répondre. Réessayez ou remplissez les critères.',
   // api.js gives this code to a 422 whose detail is FastAPI's list of field errors.
   HTTP_422: 'Données invalides.',
   NETWORK: 'Pas de connexion. Réessayez dans quelques instants.',
