@@ -7,15 +7,21 @@ hostname, and a second DNS answer can no longer redirect the connection.
 import asyncio
 import hashlib
 import ipaddress
+import json
+import math
+import resource
 import secrets
 import socket
+import subprocess
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urljoin
-from zoneinfo import ZoneInfo
 
 import httpx
 import icalendar
-import recurring_ical_events
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,14 +29,16 @@ from app.errors import DomainError
 from app.models import AppUser, Reservation, Space
 from app.models.enums import ReservationStatus
 
-PARIS = ZoneInfo("Europe/Paris")
 MAX_BYTES = 2 * 1024 * 1024
 MAX_REDIRECTS = 3
 TIMEOUT_S = 5
-MAX_RECURRING = 200
-MAX_RECURRENCE_AGE = timedelta(days=5 * 365)
-SLOW_FREQ = {"SECONDLY", "MINUTELY", "HOURLY"}
-BY_TIME = {"BYHOUR", "BYMINUTE", "BYSECOND"}
+WORKER = Path(__file__).with_name("ical_worker.py")
+WORKER_TIMEOUT_S = 3  # also the child's CPU limit
+# Measured peak of the child on a 2 MB calendar (about 25k events): 82 MB resident. The pod has 256Mi.
+WORKER_MEMORY = 128 * 1024 * 1024
+_workers = threading.BoundedSemaphore(2)
+# DNS runs here, not in asyncio's default executor, whose shutdown would wait for a stuck lookup.
+_dns = ThreadPoolExecutor(max_workers=4)
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
 COMPATIBLE = ipaddress.ip_network("::/96")
 
@@ -58,7 +66,8 @@ async def _pin(url: str) -> tuple[str, httpx.URL, str, str]:
     if parsed.scheme.lower() != "https" or not host or parsed.port not in (None, 443):
         raise DomainError(422, "CALENDAR_URL_INVALID")
     try:
-        infos = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        infos = await asyncio.get_running_loop().run_in_executor(
+            _dns, lambda: socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM))
     except OSError:
         raise DomainError(502, "CALENDAR_UNREACHABLE") from None
     addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
@@ -93,36 +102,31 @@ async def _download(url: str, transport: httpx.AsyncBaseTransport | None) -> byt
     raise DomainError(502, "CALENDAR_UNREACHABLE")
 
 
-def _guarded(cal: icalendar.Calendar, start: datetime) -> icalendar.Calendar:
-    """A clean copy: time zones plus the VEVENTs found at any depth (the expander walks recursively) whose
-    recurrence is cheap. dateutil walks a rule from its DTSTART, so slow rules and old starts are dropped."""
-    clean = icalendar.Calendar()
-    for key, value in cal.items():
-        clean[key] = value
-    for zone in cal.walk("VTIMEZONE"):
-        clean.add_component(zone)
-    recurring = 0
-    for event in cal.walk("VEVENT"):
-        rules = event.get("RRULE")
-        if rules is not None:
-            rules = rules if isinstance(rules, list) else [rules]
-            first = event.get("DTSTART").dt
-            first = first if isinstance(first, datetime) else datetime.combine(first, datetime.min.time())
-            first = first if first.tzinfo else first.replace(tzinfo=timezone.utc)
-            slow = any(set(map(str, r.get("FREQ", []))) & SLOW_FREQ or set(r) & BY_TIME for r in rules)
-            if slow or first < start - MAX_RECURRENCE_AGE or recurring >= MAX_RECURRING:
-                continue
-            recurring += 1
-        event.subcomponents = [c for c in event.subcomponents if c.name == "VALARM"]
-        clean.add_component(event)
-    return clean
+def _expand(body: bytes, start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
+    """Parse and expand in a child process: foreign iCalendar can burn CPU or memory in the parsers and in
+    dateutil's rule walk, and the process boundary also keeps icalendar's process-wide time zone cache out of
+    the backend. At most two children run at once."""
+    if not _workers.acquire(timeout=WORKER_TIMEOUT_S):
+        raise DomainError(502, "CALENDAR_UNREACHABLE")
+    try:
+        cpu = max(1, math.ceil(WORKER_TIMEOUT_S))
 
+        def limits():
+            resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
+            resource.setrlimit(resource.RLIMIT_AS, (WORKER_MEMORY, WORKER_MEMORY))
 
-def _utc(value: datetime) -> datetime:
-    """Floating times (no zone) are read as Paris, the office's time."""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=PARIS)
-    return value.astimezone(timezone.utc)
+        try:
+            done = subprocess.run(
+                [sys.executable, "-I", str(WORKER), start.isoformat(), end.isoformat()],
+                input=body, capture_output=True, timeout=WORKER_TIMEOUT_S, preexec_fn=limits,
+            )
+            if done.returncode != 0:
+                raise ValueError("worker failed")
+            return [(datetime.fromisoformat(a), datetime.fromisoformat(b)) for a, b in json.loads(done.stdout)]
+        except (subprocess.TimeoutExpired, ValueError, OSError):  # includes bad JSON
+            raise DomainError(502, "CALENDAR_UNREADABLE") from None
+    finally:
+        _workers.release()
 
 
 def fetch_busy(
@@ -135,21 +139,7 @@ def fetch_busy(
         body = asyncio.run(asyncio.wait_for(_download(url, transport), TIMEOUT_S))
     except TimeoutError:
         raise DomainError(502, "CALENDAR_UNREACHABLE") from None
-    try:
-        cal = icalendar.Calendar.from_ical(body)
-        if cal.name != "VCALENDAR":
-            raise ValueError("not a calendar")
-        slots = []
-        for event in recurring_ical_events.of(_guarded(cal, start)).between(start, end):
-            if str(event.get("TRANSP", "")).upper() == "TRANSPARENT" or str(event.get("STATUS", "")).upper() == "CANCELLED":
-                continue
-            first, last = event.start, event.end
-            if not isinstance(first, datetime):  # all-day events are dates
-                continue
-            slots.append((_utc(first), _utc(last if isinstance(last, datetime) else first)))
-    except Exception:  # the parsers raise many types on foreign input
-        raise DomainError(502, "CALENDAR_UNREADABLE") from None
-    return sorted(slots)
+    return _expand(body, start, end)
 
 
 def token_hash(token: str) -> str:

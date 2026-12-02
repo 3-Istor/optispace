@@ -336,8 +336,10 @@ def test_deadline_covers_response_headers(short_deadline):
 
 
 def test_deadline_covers_dns(short_deadline, monkeypatch):
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: time.sleep(1))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: time.sleep(2))
+    began = time.monotonic()
     assert code_of(lambda: busy(transport=ok(ics()))) == (502, "CALENDAR_UNREACHABLE")
+    assert time.monotonic() - began < 1  # the stuck lookup must not hold the return
 
 
 def test_deadline_spans_all_hops(short_deadline):
@@ -395,6 +397,58 @@ def test_gzip_is_not_requested_nor_expanded():
     # Decoded, this is a valid 1.5 MB calendar (under the cap): only counting raw bytes refuses it.
     assert code_of(lambda: busy(transport=httpx.MockTransport(handler))) == (502, "CALENDAR_UNREADABLE")
     assert seen[0].headers["accept-encoding"] == "identity"
+
+
+# --- Child process
+
+@pytest.fixture
+def fast_worker(monkeypatch):
+    monkeypatch.setattr(calendar, "WORKER_TIMEOUT_S", 1)
+
+
+def test_plain_event_flood_is_stopped_by_the_worker_limits(fast_worker):
+    flood = ics(*[vevent(f"e{i}", ":20261103T100000Z", ":20261103T110000Z") for i in range(25000)])
+    began = time.monotonic()
+    assert code_of(lambda: busy(transport=ok(flood))) == (502, "CALENDAR_UNREADABLE")
+    assert time.monotonic() - began < 3
+
+
+def test_timezone_and_never_matching_rule_bombs_do_not_hang(fast_worker):
+    zone = ("BEGIN:VTIMEZONE\r\nTZID:Bomb\r\nBEGIN:STANDARD\r\nDTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\n"
+            "TZOFFSETTO:+0100\r\nRRULE:FREQ=SECONDLY\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n")
+    bombs = [
+        ics(zone, vevent("t", ";TZID=Bomb:20261103T100000", ";TZID=Bomb:20261103T110000")),
+        ics(*[vevent(f"f{i}", ":20261103T100000Z", ":20261103T110000Z", "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30\r\n")
+              for i in range(50)]),
+    ]
+    for bomb in bombs:
+        began = time.monotonic()
+        try:
+            busy(transport=ok(bomb))
+        except DomainError as e:
+            assert (e.status, e.code) == (502, "CALENDAR_UNREADABLE")
+        assert time.monotonic() - began < 3
+
+
+def test_worker_memory_limit_applies(monkeypatch):
+    monkeypatch.setattr(calendar, "WORKER_MEMORY", 16 * 1024 * 1024)
+    assert code_of(lambda: busy(transport=ok(ics()))) == (502, "CALENDAR_UNREADABLE")
+
+
+def test_worker_slots_are_bounded(monkeypatch):
+    monkeypatch.setattr(calendar, "WORKER_TIMEOUT_S", 0.2)
+    held = [calendar._workers.acquire(), calendar._workers.acquire()]
+    try:
+        assert code_of(lambda: busy(transport=ok(ics()))) == (502, "CALENDAR_UNREACHABLE")
+    finally:
+        for _ in held:
+            calendar._workers.release()
+
+
+def test_malformed_event_is_skipped():
+    bad = vevent("bad", ":notadate", ":20261104T110000Z")
+    good = vevent("g", ":20261105T100000Z", ":20261105T110000Z")
+    assert busy(transport=ok(ics(bad, good))) == [(utc(5, 10), utc(5, 11))]
 
 
 @pytest.mark.parametrize("url", ["https://cal.example.com:8443/a.ics", "webcal://cal.example.com:80/a.ics"])
