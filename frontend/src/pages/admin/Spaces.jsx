@@ -26,6 +26,17 @@ const TYPE_KEYS = { meeting_room: ['meeting_min_min', 'meeting_max_min'], indivi
 const byName = (a, b) => a.name.localeCompare(b.name, 'fr')
 const H = 36e5
 
+// JPEG of at most 1280 px on the long side, base64 without the data: prefix.
+async function photoBase64(file) {
+  const bmp = await createImageBitmap(file)
+  const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height))
+  const c = document.createElement('canvas')
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k)
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height)
+  bmp.close()
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1]
+}
+
 // min/max_duration_min are effective; the *_override fields are null when the type's default applies.
 const durations = (s) => `${fmtDuration(s.min_duration_min)} à ${fmtDuration(s.max_duration_min)}`
   + (s.min_duration_override == null && s.max_duration_override == null ? ' (par défaut)' : '')
@@ -71,7 +82,7 @@ export function Spaces() {
     </PageHeader>
   )
   const drawer = form && data && (
-    <SpaceForm space={form} settings={data.settings} onClose={() => setTimeout(() => setForm(null), EXIT_MS)}
+    <SpaceForm space={form} settings={data.settings} known={[...new Set([...EQUIPMENT, ...data.spaces.flatMap((s) => s.equipment ?? [])])]} onClose={() => setTimeout(() => setForm(null), EXIT_MS)}
       onSaved={(s) => { setForm(null); setType(s.type); setSelId(s.id); refresh() }} />
   )
   if (!data) return <>{header}{error ? <EmptyState title="Chargement impossible">{errorText(error)}</EmptyState> : <Loader label="Chargement des espaces" />}</>
@@ -303,8 +314,12 @@ function History({ space }) {
 }
 
 // Create/edit drawer. f.min/max_duration_min hold the overrides sent: null follows the type's default (Paramètres).
-function SpaceForm({ space, settings, onClose, onSaved }) {
+function SpaceForm({ space, settings, known, onClose, onSaved }) {
   const ref = useRef(null)
+  const fileRef = useRef(null)
+  const [analysing, setAnalysing] = useState(false)
+  const [aiNote, setAiNote] = useState(false)
+  const [extra, setExtra] = useState('')
   const isNew = !space.id
   const [f, setF] = useState(() => ({
     name: space.name ?? '', type: space.type, description: space.description ?? '',
@@ -321,6 +336,31 @@ function SpaceForm({ space, settings, onClose, onSaved }) {
   const [dMin, dMax] = TYPE_KEYS[f.type].map((k) => settings[k])
   const [min, max] = [f.min_duration_min ?? dMin, f.max_duration_min ?? dMax]
   const custom = f.min_duration_min != null || f.max_duration_min != null
+
+  async function fromPhoto(e) {
+    const file = e.target.files[0]
+    e.target.value = '' // lets the same photo be picked again
+    if (!file) return
+    setAnalysing(true)
+    try {
+      const image = await photoBase64(file)
+      const d = await api.post('/ai/space-draft', { image, equipment: known })
+      setF((cur) => ({ ...cur, type: d.type, capacity: d.capacity, description: d.description, equipment: [...new Set([...cur.equipment, ...d.equipment])] }))
+      setAiNote(true); setErr('')
+    } catch (e2) {
+      toast(errorText(e2), 'err')
+    } finally {
+      setAnalysing(false)
+    }
+  }
+
+  function addExtra() {
+    const v = extra.trim()
+    if (!v) return
+    const name = [...known, ...f.equipment].find((k) => k.toLowerCase() === v.toLowerCase()) ?? v
+    if (!f.equipment.includes(name)) set({ equipment: [...f.equipment, name] })
+    setExtra('')
+  }
 
   async function save(e) {
     e.preventDefault()
@@ -348,6 +388,14 @@ function SpaceForm({ space, settings, onClose, onSaved }) {
           <button type="button" className="btn btn-g icon-btn" style={{ width: 32, height: 32 }} aria-label="Fermer" onClick={close}><Icon d={ICONS.close} /></button>
         </div>
         <div className="drawer-b">
+          <div className="field">
+            <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={fromPhoto} />
+            <Button onClick={() => fileRef.current.click()} disabled={analysing} style={{ alignSelf: 'flex-start' }}>
+              {analysing ? 'Analyse de la photo…' : 'Remplir depuis une photo'}
+            </Button>
+            <span className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>Évitez les personnes dans le cadre : la photo est envoyée à Anthropic et n’est pas conservée.</span>
+          </div>
+          {aiNote && <span role="status" style={{ fontSize: 13, lineHeight: 1.45, color: '#B45309' }}>Proposé par l’IA à partir de la photo : vérifiez avant d’enregistrer.</span>}
           <label className="field"><span className="lbl">Nom</span>
             <input className="input" value={f.name} maxLength={80} placeholder="Ex. Cervin" aria-invalid={err && !f.name.trim() ? true : undefined}
               onChange={(e) => set({ name: e.target.value })} style={{ width: '100%', borderColor: err && !f.name.trim() ? '#D63F45' : undefined }} />
@@ -387,10 +435,19 @@ function SpaceForm({ space, settings, onClose, onSaved }) {
           <div className="field" role="group" aria-labelledby="sf-eq">
             <span className="lbl" id="sf-eq">Équipements</span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {[...new Set([...EQUIPMENT, ...f.equipment])].map((e) => {
+              {[...new Set([...known, ...f.equipment])].map((e) => {
                 const on = f.equipment.includes(e)
-                return <button key={e} type="button" className="chip" aria-pressed={on} onClick={() => set({ equipment: on ? f.equipment.filter((x) => x !== e) : [...f.equipment, e] })}>{e}</button>
+                return (
+                  <button key={e} type="button" className="chip" aria-pressed={on} onClick={() => set({ equipment: on ? f.equipment.filter((x) => x !== e) : [...f.equipment, e] })}>
+                    {e}{!known.includes(e) && <span style={{ color: '#B45309' }}>&nbsp;· nouveau</span>}
+                  </button>
+                )
               })}
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input className="input" value={extra} maxLength={50} placeholder="Autre équipement…" aria-label="Autre équipement" style={{ flex: 1, minWidth: 0 }}
+                onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addExtra() } }} />
+              <Button onClick={addExtra}>Ajouter</Button>
             </div>
           </div>
           <div role="group" aria-labelledby="sf-dur" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px', borderRadius: 8, background: '#F8F9FB', border: '1px solid #EEF1F5' }}>
