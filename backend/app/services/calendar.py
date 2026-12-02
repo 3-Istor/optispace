@@ -4,8 +4,11 @@ The URL comes from a user, so every hop is resolved here, checked as public, and
 requested on the verified IP: the Host header and the TLS SNI/certificate check keep the
 hostname, and a second DNS answer can no longer redirect the connection.
 """
+import hashlib
 import ipaddress
+import secrets
 import socket
+import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
@@ -17,54 +20,72 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import DomainError
-from app.models import Reservation, Space
+from app.models import AppUser, Reservation, Space
 from app.models.enums import ReservationStatus
 
 PARIS = ZoneInfo("Europe/Paris")
 MAX_BYTES = 2 * 1024 * 1024
 MAX_REDIRECTS = 3
 TIMEOUT_S = 5
+MAX_RECURRING = 500
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+COMPATIBLE = ipaddress.ip_network("::/96")
 
 
-def _pin(url: str) -> tuple[httpx.URL, str, str]:
-    """(URL on the verified IP, Host header, hostname) or CALENDAR_URL_INVALID."""
+def _public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped:
+            address = address.ipv4_mapped
+        elif address in NAT64:  # judged as the embedded IPv4 address
+            address = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+        elif address in COMPATIBLE:  # deprecated ::a.b.c.d form
+            return False
+    return address.is_global and not address.is_multicast
+
+
+def _pin(url: str) -> tuple[str, httpx.URL, str, str]:
+    """(normalised https URL, URL on the verified IP, Host header, hostname) or CALENDAR_URL_INVALID."""
     try:
         parsed = httpx.URL(url)
-    except httpx.InvalidURL:
+        if parsed.scheme.lower() == "webcal":
+            parsed = parsed.copy_with(scheme="https")
+        host = parsed.raw_host.decode("ascii")
+    except (httpx.InvalidURL, UnicodeError):
         raise DomainError(422, "CALENDAR_URL_INVALID") from None
-    if parsed.scheme == "webcal":
-        parsed = parsed.copy_with(scheme="https")
-    if parsed.scheme != "https" or not parsed.host:
+    if parsed.scheme.lower() != "https" or not host or parsed.port not in (None, 443):
         raise DomainError(422, "CALENDAR_URL_INVALID")
     try:
-        infos = socket.getaddrinfo(parsed.host, parsed.port or 443, type=socket.SOCK_STREAM)
+        infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     except OSError:
         raise DomainError(502, "CALENDAR_UNREACHABLE") from None
     addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
-    # An IPv4-mapped IPv6 address is judged as the IPv4 address it wraps.
-    addresses = [getattr(a, "ipv4_mapped", None) or a for a in addresses]
-    if not addresses or not all(a.is_global for a in addresses):
+    if not addresses or not all(_public(a) for a in addresses):
         raise DomainError(422, "CALENDAR_URL_INVALID")
-    host = f"[{parsed.host}]" if ":" in parsed.host else parsed.host
-    host_header = host if parsed.port is None else f"{host}:{parsed.port}"
-    return parsed.copy_with(host=str(addresses[0])), host_header, parsed.host
+    host_header = f"[{host}]" if ":" in host else host
+    return str(parsed), parsed.copy_with(host=str(addresses[0])), host_header, host
 
 
 def _download(url: str, transport: httpx.BaseTransport | None) -> bytes:
+    deadline = time.monotonic() + TIMEOUT_S  # httpx's timeout is per phase; this one is total
+    headers = {"Accept-Encoding": "identity"}  # no compression: the size cap counts what is parsed
     with httpx.Client(transport=transport, timeout=TIMEOUT_S, follow_redirects=False, trust_env=False) as client:
         for _ in range(MAX_REDIRECTS + 1):
-            pinned, host_header, hostname = _pin(url)
+            if time.monotonic() > deadline:
+                raise DomainError(502, "CALENDAR_UNREACHABLE")
+            url, pinned, host_header, hostname = _pin(url)
             try:
                 with client.stream(
-                    "GET", pinned, headers={"Host": host_header}, extensions={"sni_hostname": hostname},
+                    "GET", pinned, headers={**headers, "Host": host_header}, extensions={"sni_hostname": hostname},
                 ) as response:
                     if response.is_redirect and "location" in response.headers:
-                        url = urljoin(url.replace("webcal://", "https://", 1), response.headers["location"])
+                        url = urljoin(url, response.headers["location"])
                         continue
                     if not response.is_success:
                         raise DomainError(502, "CALENDAR_UNREACHABLE")
                     body = bytearray()
-                    for chunk in response.iter_bytes():
+                    for chunk in response.iter_raw():
+                        if time.monotonic() > deadline:
+                            raise DomainError(502, "CALENDAR_UNREACHABLE")
                         body += chunk
                         if len(body) > MAX_BYTES:
                             raise DomainError(502, "CALENDAR_UNREADABLE")
@@ -72,6 +93,22 @@ def _download(url: str, transport: httpx.BaseTransport | None) -> bytes:
             except httpx.HTTPError:
                 raise DomainError(502, "CALENDAR_UNREACHABLE") from None
     raise DomainError(502, "CALENDAR_UNREACHABLE")
+
+
+def _drop_bombs(cal: icalendar.Calendar) -> None:
+    """dateutil walks a rule from its DTSTART: drop the rules that make that walk long, and cap their count."""
+    kept, recurring = [], 0
+    for component in cal.subcomponents:
+        rules = component.get("RRULE") if component.name == "VEVENT" else None
+        if rules is not None:
+            rules = rules if isinstance(rules, list) else [rules]
+            start = component.get("DTSTART")
+            too_fast = any(set(map(str, r.get("FREQ", []))) & {"SECONDLY", "MINUTELY", "HOURLY"} for r in rules)
+            if too_fast or start is None or start.dt.year < 2000 or recurring >= MAX_RECURRING:
+                continue
+            recurring += 1
+        kept.append(component)
+    cal.subcomponents = kept
 
 
 def _utc(value: datetime) -> datetime:
@@ -90,6 +127,7 @@ def fetch_busy(
         cal = icalendar.Calendar.from_ical(body)
         if cal.name != "VCALENDAR":
             raise ValueError("not a calendar")
+        _drop_bombs(cal)
         slots = []
         for event in recurring_ical_events.of(cal).between(start, end):
             if str(event.get("TRANSP", "")).upper() == "TRANSPARENT" or str(event.get("STATUS", "")).upper() == "CANCELLED":
@@ -101,6 +139,22 @@ def fetch_busy(
     except Exception:  # the parsers raise many types on foreign input
         raise DomainError(502, "CALENDAR_UNREADABLE") from None
     return sorted(slots)
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_feed_token(db: Session, user: AppUser) -> str:
+    """Replaces the user's token; only the hash is kept, so the raw token is shown once."""
+    token = secrets.token_urlsafe(32)
+    user.feed_token_hash = token_hash(token)
+    db.commit()
+    return token
+
+
+def user_for_token(db: Session, token: str) -> AppUser | None:
+    return db.scalar(select(AppUser).where(AppUser.feed_token_hash == token_hash(token))) if token else None
 
 
 def build_feed(db: Session, user_id, now: datetime) -> bytes:

@@ -39,11 +39,25 @@ def resolve_to(monkeypatch, *ips):
     monkeypatch.setattr(socket, "getaddrinfo", fake)
 
 
+class Chunks(httpx.SyncByteStream):
+    def __init__(self, data):
+        self.data = data
+
+    def __iter__(self):
+        for i in range(0, len(self.data), 65536):
+            yield self.data[i:i + 65536]
+
+
+def streamed(body, headers=None):
+    """A response whose body is really streamed, so iter_raw works as on a live connection."""
+    return httpx.Response(200, headers=headers, stream=Chunks(body if isinstance(body, bytes) else body.encode()))
+
+
 def ok(body, seen=None):
     def handler(request):
         if seen is not None:
             seen.append(request)
-        return httpx.Response(200, content=body if isinstance(body, bytes) else body.encode())
+        return streamed(body)
 
     return httpx.MockTransport(handler)
 
@@ -108,7 +122,7 @@ def test_three_redirects_followed_four_refused():
         hops.append(request.url.path)
         if len(hops) <= 3:
             return httpx.Response(302, headers={"Location": f"/r{len(hops)}"})
-        return httpx.Response(200, content=ics().encode())
+        return streamed(ics())
 
     assert busy(transport=httpx.MockTransport(handler)) == []
     assert len(hops) == 4
@@ -292,3 +306,106 @@ def test_feed_content(client, db):
     assert str(e["SUMMARY"]) == "OptiSpace · Salle Alpha" and str(e["LOCATION"]) == "Étage 2"
     assert e["DTSTART"].dt == at("10:00") and e["DTEND"].dt == at("11:00")
     assert events[f"{released.id}@optispace"]["DTEND"].dt == at("12:20")
+
+
+# --- Hardening
+
+class Slow(httpx.SyncByteStream):
+    def __init__(self, clock, chunks=1000):
+        self.clock, self.chunks = clock, chunks
+
+    def __iter__(self):
+        for _ in range(self.chunks):
+            self.clock[0] += 1
+            yield b" "
+
+
+def test_total_deadline_stops_trickling_server(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(calendar.time, "monotonic", lambda: clock[0])
+    t = httpx.MockTransport(lambda r: httpx.Response(200, stream=Slow(clock)))
+    assert code_of(lambda: busy(transport=t)) == (502, "CALENDAR_UNREACHABLE")
+
+
+def test_deadline_checked_before_each_hop(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(calendar.time, "monotonic", lambda: clock[0])
+
+    def handler(request):
+        clock[0] += 6
+        return httpx.Response(302, headers={"Location": "/next"})
+
+    assert code_of(lambda: busy(transport=httpx.MockTransport(handler))) == (502, "CALENDAR_UNREACHABLE")
+
+
+def test_recurrence_bombs_dropped():
+    bomb = vevent("b", ":20261103T100000Z", ":20261103T100001Z", "RRULE:FREQ=SECONDLY\r\n")
+    hourly = vevent("h", ":20261103T100000Z", ":20261103T100001Z", "RRULE:FREQ=HOURLY\r\n")
+    ancient = vevent("a", ":19000101T100000Z", ":19000101T110000Z", "RRULE:FREQ=DAILY\r\n")
+    good = vevent("g", ":20261105T100000Z", ":20261105T110000Z")
+    assert busy(transport=ok(ics(bomb, hourly, ancient, good))) == [(utc(5, 10), utc(5, 11))]
+
+
+def test_recurring_events_capped_at_500():
+    events = [vevent(f"r{i}", ":20261103T100000Z", ":20261103T110000Z", "RRULE:FREQ=WEEKLY\r\n") for i in range(501)]
+    assert len(busy(transport=ok(ics(*events)))) == 500
+
+
+def test_gzip_is_not_requested_nor_expanded():
+    import gzip
+
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return streamed(gzip.compress(b"\0" * (3 * 1024 * 1024)), {"Content-Encoding": "gzip"})
+
+    assert code_of(lambda: busy(transport=httpx.MockTransport(handler))) == (502, "CALENDAR_UNREADABLE")
+    assert seen[0].headers["accept-encoding"] == "identity"
+
+
+@pytest.mark.parametrize("url", ["https://cal.example.com:8443/a.ics", "webcal://cal.example.com:80/a.ics"])
+def test_non_443_port_refused(url):
+    assert code_of(lambda: busy(url, ok(ics()))) == (422, "CALENDAR_URL_INVALID")
+
+
+@pytest.mark.parametrize("ip", ["ff02::1", "224.0.0.1", "64:ff9b::a00:5", "::a00:5"])
+def test_multicast_nat64_and_compatible_refused(monkeypatch, ip):
+    resolve_to(monkeypatch, ip)
+    assert code_of(lambda: busy(transport=ok(ics()))) == (422, "CALENDAR_URL_INVALID")
+
+
+def test_idn_host_uses_punycode():
+    seen = []
+    busy("https://bücher.example/a.ics", ok(ics(), seen))
+    assert seen[0].headers["host"] == "xn--bcher-kva.example"
+    assert seen[0].extensions["sni_hostname"] == "xn--bcher-kva.example"
+
+
+def test_scheme_case_insensitive_and_redirect_joined_on_https():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        if len(seen) == 1:
+            return httpx.Response(302, headers={"Location": "/b.ics"})
+        return streamed(ics())
+
+    busy("WEBCAL://cal.example.com/a.ics", httpx.MockTransport(handler))
+    assert seen[1].url.path == "/b.ics" and seen[1].url.scheme == "https"
+
+
+def test_access_log_token_masked():
+    import logging
+
+    from app.main import MaskToken
+
+    record = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+                               ("1.2.3.4:5", "GET", "/api/v1/calendar.ics?token=SECRET&x=1", "1.1", 200), None)
+    assert MaskToken().filter(record)
+    assert "SECRET" not in record.getMessage() and "token=***&x=1" in record.getMessage()
+
+
+def test_busy_range_error_body(client, fake_fetch):
+    r = client.get("/api/v1/me/calendar/busy", params={"from": "2026-11-02T00:00:00Z", "to": "2026-11-02T00:00:00Z"})
+    assert r.json() == {"detail": "INVALID_RANGE"}
