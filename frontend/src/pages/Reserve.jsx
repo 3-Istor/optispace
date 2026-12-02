@@ -13,6 +13,7 @@ import { Roll, Seg, Tick } from '../ui/motion.jsx'
 import { PageHeader } from '../ui/Shell.jsx'
 import { StatusBadge } from '../ui/StatusBadge.jsx'
 import { toast } from '../ui/Toast.jsx'
+import { SpeechRecognition, VoiceDialog } from '../ui/Voice.jsx'
 import { dayWindow, fetchBusy, Slots, Strip, Week } from './Slots.jsx'
 
 // Spec §3 type defaults as [min, max, initial] minutes, used until /spaces gives each space's
@@ -46,6 +47,7 @@ export function Reserve({ me }) {
   const [text, setText] = useState('')
   const [asking, setAsking] = useState(false)
   const [heard, setHeard] = useState(null) // what the last sentence was understood as
+  const [listening, setListening] = useState(false)
 
   const typeRef = useRef(null) // latest type, to drop an answer that arrives after a type switch
 
@@ -106,13 +108,13 @@ export function Reserve({ me }) {
   const listed = [...spaces].sort((a, b) => isFree(b) - isFree(a) || a.name.localeCompare(b.name, 'fr'))
 
   // Free-text search: one patch from the model's criteria; nulls leave the criteria as they are.
-  async function ask(e) {
-    e.preventDefault()
+  // `live` (voice) turns false when the user cancelled: the answer is then dropped.
+  async function ask(sentence, live = () => true) {
     setAsking(true)
     const asked = c.type
     try {
-      const r = await api.post('/ai/search', { text: text.trim() })
-      if (typeRef.current !== asked) return
+      const r = await api.post('/ai/search', { text: sentence.trim() })
+      if (typeRef.current !== asked || !live()) return
       const type = r.type ?? c.type
       const patch = r.type && r.type !== c.type ? { type, dur: DURATIONS[type][2], cap: 0, floor: '', eq: [] } : {}
       const said = []
@@ -135,10 +137,15 @@ export function Reserve({ me }) {
       if (patch.cap || patch.eq?.length) setFiltersOpen(true)
       setHeard({ said, unmatched: past ? [...r.unmatched, 'date passée'] : r.unmatched })
     } catch (err) {
-      toast(errorText(err), 'err')
+      if (live()) toast(errorText(err), 'err')
     } finally {
       setAsking(false)
     }
+  }
+
+  async function heardText(spoken, live) {
+    setText(spoken)
+    await ask(spoken, live)
   }
 
   async function book() {
@@ -286,9 +293,14 @@ export function Reserve({ me }) {
       </PageHeader>
 
       <section className="card crit" aria-label="Critères">
-        <form className="ai-ask" onSubmit={ask}>
+        <form className="ai-ask" onSubmit={(e) => { e.preventDefault(); ask(text) }}>
           <input className="input" aria-label="Recherche en langage courant" maxLength={300} value={text} onChange={(e) => setText(e.target.value)}
             placeholder="Ex. une salle pour 3 avec un écran demain à 14 h" />
+          {SpeechRecognition && (
+            <button type="button" className="step icon-btn" aria-label="Chercher à la voix" title="Chercher à la voix" disabled={asking} onClick={() => setListening(true)}>
+              <Icon d={ICONS.mic} size={18} />
+            </button>
+          )}
           <Button type="submit" variant="p" busy={asking} disabled={!text.trim()}>Chercher</Button>
           {heard && (
             <p className="muted" role="status">
@@ -352,6 +364,8 @@ export function Reserve({ me }) {
         <Week space={week} linked={linked} date={c.date} start={+start} dur={c.dur} onClose={() => setWeek(null)}
           onPick={(date, t) => { set({ date, time: toParis(new Date(t)).time }); setWeek(null) }} />
       )}
+
+      {SpeechRecognition && <VoiceDialog open={listening} onText={heardText} onClose={() => setListening(false)} />}
 
       <ConfirmDialog open={!!pending} title="Réserver cet espace ?" confirmLabel="Confirmer la réservation" cancelLabel="Retour"
         busy={!!busyId} onConfirm={book} onCancel={() => setPending(null)}>
