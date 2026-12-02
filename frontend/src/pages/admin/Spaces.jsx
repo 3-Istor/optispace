@@ -26,6 +26,9 @@ const TYPE_KEYS = { meeting_room: ['meeting_min_min', 'meeting_max_min'], indivi
 const byName = (a, b) => a.name.localeCompare(b.name, 'fr')
 const H = 36e5
 
+// Accent- and case-insensitive key: "ecran" finds "Écran".
+const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
 // JPEG of at most 1280 px on the long side, base64 without the data: prefix.
 async function photoBase64(file) {
   const bmp = await createImageBitmap(file)
@@ -320,6 +323,7 @@ function SpaceForm({ space, settings, known, onClose, onSaved }) {
   const [analysing, setAnalysing] = useState(false)
   const [aiNote, setAiNote] = useState(false)
   const [extra, setExtra] = useState('')
+  const alive = useRef(true) // a draft that lands after the drawer closed is dropped
   const isNew = !space.id
   const [f, setF] = useState(() => ({
     name: space.name ?? '', type: space.type, description: space.description ?? '',
@@ -331,7 +335,7 @@ function SpaceForm({ space, settings, known, onClose, onSaved }) {
   const close = () => ref.current.close() // fires onClose, like Escape
   const set = (patch) => { setF({ ...f, ...patch }); setErr('') }
 
-  useEffect(() => { if (!ref.current.open) ref.current.showModal() }, [])
+  useEffect(() => { alive.current = true; if (!ref.current.open) ref.current.showModal(); return () => { alive.current = false } }, [])
 
   const [dMin, dMax] = TYPE_KEYS[f.type].map((k) => settings[k])
   const [min, max] = [f.min_duration_min ?? dMin, f.max_duration_min ?? dMax]
@@ -343,21 +347,27 @@ function SpaceForm({ space, settings, known, onClose, onSaved }) {
     if (!file) return
     setAnalysing(true)
     try {
-      const image = await photoBase64(file)
-      const d = await api.post('/ai/space-draft', { image, equipment: known })
-      setF((cur) => ({ ...cur, type: d.type, capacity: d.capacity, description: d.description, equipment: [...new Set([...cur.equipment, ...d.equipment])] }))
+      let image
+      try { image = await photoBase64(file) } catch { return toast('Photo illisible : essayez une photo JPEG ou PNG.', 'err') }
+      // The backend rejects more than 50 names or names over 50 characters.
+      const d = await api.post('/ai/space-draft', { image, equipment: known.filter((k) => k.length <= 50).slice(0, 50) })
+      if (!alive.current) return
+      setF((cur) => {
+        const spell = (n) => [...known, ...cur.equipment].find((k) => fold(k) === fold(n)) ?? n
+        return { ...cur, type: d.type, capacity: d.capacity, description: d.description, equipment: [...new Set([...cur.equipment, ...d.equipment.map(spell)])] }
+      })
       setAiNote(true); setErr('')
     } catch (e2) {
-      toast(errorText(e2), 'err')
+      if (alive.current) toast(errorText(e2), 'err')
     } finally {
-      setAnalysing(false)
+      if (alive.current) setAnalysing(false)
     }
   }
 
   function addExtra() {
     const v = extra.trim()
     if (!v) return
-    const name = [...known, ...f.equipment].find((k) => k.toLowerCase() === v.toLowerCase()) ?? v
+    const name = [...known, ...f.equipment].find((k) => fold(k) === fold(v)) ?? v
     if (!f.equipment.includes(name)) set({ equipment: [...f.equipment, name] })
     setExtra('')
   }
