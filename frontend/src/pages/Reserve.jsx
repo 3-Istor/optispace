@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api.js'
 import { errorText, floorLabel, SPACE_STATES, SPACE_TYPES } from '../messages.js'
 import { useRoute } from '../router.jsx'
-import { busySpans, ceilTime, fmtDuration, fmtLongDay, fmtTime, freeUntil, fromParis, nextFree, nextSlot, toParis } from '../time.js'
+import { busySpans, ceilTime, fmtDuration, fmtLongDay, fmtTime, freeRanges, freeUntil, fromParis, nextFree, nextSlot, toParis } from '../time.js'
 import { usePolling } from '../usePolling.js'
 import { Button } from '../ui/Button.jsx'
 import { ConfirmDialog } from '../ui/ConfirmDialog.jsx'
@@ -13,6 +13,7 @@ import { Roll, Seg, Tick } from '../ui/motion.jsx'
 import { PageHeader } from '../ui/Shell.jsx'
 import { StatusBadge } from '../ui/StatusBadge.jsx'
 import { toast } from '../ui/Toast.jsx'
+import { dayWindow, Slots, Strip, Week } from './Slots.jsx'
 
 // Spec §3 type defaults as [min, max, initial] minutes, used until /spaces gives each space's
 // effective min/max (employees cannot read /settings). The server still judges: 422 INVALID_SLOT.
@@ -20,33 +21,6 @@ const DURATIONS = { meeting_room: [30, 180, 60], individual_booth: [15, 60, 30] 
 const CAPACITIES = [[0, 'Tous'], [4, '4+'], [8, '8+'], [12, '12+']]
 const HOUR = 3600000
 const SOON = 30 * 60000 // a slot starting within this shows the space's live state
-
-// Day strip of a space: grey where it is taken (spans, in ms), blue frame on the searched slot.
-// The window is 8 h to 19 h, widened to whole hours when the slot goes beyond.
-function Strip({ spans, day, start, end }) {
-  const from = Math.min(+fromParis(day, '08:00'), Math.floor(start / HOUR) * HOUR)
-  const to = Math.max(+fromParis(day, '19:00'), Math.ceil(end / HOUR) * HOUR)
-  const pct = (t) => (Math.min(to, Math.max(from, t)) - from) / (to - from) * 100
-  const box = (a, b) => ({ left: `${pct(a)}%`, width: `${pct(b) - pct(a)}%` })
-  const shown = spans.filter(([a, b]) => b > from && a < to)
-  const ticks = []
-  for (let t = from; t <= to; t += HOUR) {
-    const h = Number(toParis(new Date(t)).time.slice(0, 2))
-    if (t === from || t === to || (h % 4 === 0 && t - from >= 2 * HOUR && to - t >= 2 * HOUR)) ticks.push([t, h])
-  }
-  return (
-    <div className="tl">
-      <div className="tl-b" role="img"
-        aria-label={shown.length ? `Pris ${shown.map(([a, b]) => `de ${fmtTime(a)} à ${fmtTime(b)}`).join(', ')}` : 'Aucune réservation ce jour'}>
-        {shown.map(([a, b]) => <i key={a} style={box(a, b)} />)}
-        <i className="sel" style={box(start, end)} />
-      </div>
-      <div className="tl-x num" aria-hidden="true">
-        {ticks.map(([t, h]) => <span key={t} style={t === to ? { right: 0 } : { left: `${pct(t)}%`, transform: t === from ? 'none' : undefined }}>{h} h</span>)}
-      </div>
-    </div>
-  )
-}
 
 // A SPACE_AVAILABLE notification links here with type, start_at and end_at.
 function initialCriteria(query) {
@@ -66,6 +40,8 @@ export function Reserve() {
   const [alertSet, setAlertSet] = useState(false)
   const [busyId, setBusyId] = useState(null)
   const [pending, setPending] = useState(null) // space awaiting the booking confirmation
+  const [week, setWeek] = useState(null) // space whose week is open
+  const [filtersOpen, setFiltersOpen] = useState(false) // phones fold floor, capacity and equipment
 
   const set = (patch) => {
     setC((prev) => ({ ...prev, ...patch }))
@@ -110,6 +86,7 @@ export function Reserve() {
   const isFree = (s) => booked.includes(s.id) || (data?.freeIds.has(s.id) && fits(s))
   const hit = (s) => s.capacity >= c.cap && (c.floor === '' || s.floor === Number(c.floor)) && c.eq.every((e) => s.equipment?.includes(e))
   const freeCount = spaces.filter((s) => hit(s) && isFree(s)).length
+  const nFilters = (c.cap ? 1 : 0) + (c.floor === '' ? 0 : 1) + c.eq.length
   // Free spaces first, then the ones taken on the slot.
   const listed = [...spaces].sort((a, b) => isFree(b) - isFree(a) || a.name.localeCompare(b.name, 'fr'))
 
@@ -149,6 +126,22 @@ export function Reserve() {
   else {
     const dayEnd = +fromParis(c.date, '00:00') + 24 * HOUR // the strips know this day only
     const soon = start - Date.now() < SOON
+    const end = +start + c.dur * 60000
+    const win = dayWindow(c.date, +start, end)
+    const pick = (t) => set({ time: toParis(new Date(t)).time })
+    // Strip on wide screens, chips on phones (CSS picks one); both offer only starts where the duration fits.
+    const day = (s, spans) => {
+      const ranges = freeRanges(spans, Math.max(win[0], Date.now()), win[1], c.dur * 60000)
+      return <>
+        <Strip spans={spans} ranges={ranges} win={win} start={+start} end={end} onPick={pick} />
+        <Slots ranges={ranges} start={+start} end={end} onPick={pick} />
+      </>
+    }
+    const weekBtn = (s) => (
+      <button type="button" className="step icon-btn" aria-label={`Semaine de ${s.name}`} title="Voir la semaine" onClick={() => setWeek(s)}>
+        <Icon d={ICONS.calendar} size={16} />
+      </button>
+    )
     results = <>
       {freeCount ? (
         <span className="muted" role="status" style={{ fontSize: 13 }}>
@@ -180,11 +173,15 @@ export function Reserve() {
               const next = fits(s) ? nextFree(spans, +start, c.dur * 60000, dayEnd) : null
               const later = next > +start
               return (
-                <div className={out ? 'fold gone' : 'fold'} inert={out} key={s.id}><div className="hl hl-2">
+                <div className={out ? 'fold gone' : 'fold'} inert={out} key={s.id}><div className="hl hl-2 room">
                   <span>{title} <span className="muted">· {!fits(s) ? `durée autorisée : ${fmtDuration(min)} à ${fmtDuration(max)}`
                     : later ? <>pris sur ce créneau, libre à partir de <span className="num">{fmtTime(next)}</span></>
                       : next === null ? 'pris sur ce créneau, plus de place ce jour pour cette durée' : 'pris sur ce créneau'}</span></span>
-                  {later && <Button variant="g" onClick={() => set({ time: toParis(new Date(next)).time })}>Chercher à {fmtTime(next)}</Button>}
+                  <span className="room-acts">
+                    {later && <Button variant="g" className="wide-only" onClick={() => pick(next)}>Chercher à {fmtTime(next)}</Button>}
+                    {weekBtn(s)}
+                  </span>
+                  {fits(s) && <div className="room-day">{day(s, spans)}</div>}
                 </div></div>
               )
             }
@@ -194,7 +191,7 @@ export function Reserve() {
             const state = soon ? s.space_state : 'free'
             const live = state === 'free' ? '' : ` · ${(SPACE_STATES[state] ?? SPACE_STATES.unknown)[0].toLowerCase()} en ce moment`
             return (
-              <div className={out ? 'fold gone' : 'fold'} inert={out} key={s.id}><article className="hl">
+              <div className={out ? 'fold gone' : 'fold'} inert={out} key={s.id}><article className="hl room">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                   <h2 style={{ fontSize: 15, fontFamily: 'inherit', letterSpacing: 0 }}>{title}</h2>
                   <span className="muted" style={{ fontSize: 13 }}>
@@ -205,16 +202,19 @@ export function Reserve() {
                     {s.equipment?.join(' · ')}
                   </span>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+                <div className="room-day" style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
                   {mine
                     ? <span className="st" style={{ whiteSpace: 'normal' }}>Réservée pour vous, de {fmtTime(startAt)} à {fmtTime(endAt)}</span>
                     : <StatusBadge state={state}>Libre jusqu’à {until ? fmtTime(until) : 'la fin de journée'}{live}</StatusBadge>}
-                  <Strip spans={spans} day={c.date} start={+start} end={+start + c.dur * 60000} />
+                  {day(s, spans)}
                 </div>
-                <Button variant={mine ? 's' : 'p'} className={mine ? 'btn-ok' : ''} disabled={mine} busy={busyId === s.id} style={{ minWidth: 112 }}
-                  aria-label={mine ? undefined : `Réserver ${s.name}`} onClick={() => setPending(s)}>
-                  {mine && <Tick />}{mine ? 'Réservée' : 'Réserver'}
-                </Button>
+                <span className="room-acts">
+                  {weekBtn(s)}
+                  <Button variant={mine ? 's' : 'p'} className={mine ? 'btn-ok' : ''} disabled={mine} busy={busyId === s.id} style={{ minWidth: 104 }}
+                    aria-label={mine ? undefined : `Réserver ${s.name}`} onClick={() => setPending(s)}>
+                    {mine && <Tick />}{mine ? 'Réservée' : 'Réserver'}
+                  </Button>
+                </span>
               </article></div>
             )
           })}
@@ -234,7 +234,7 @@ export function Reserve() {
         </Seg>
       </PageHeader>
 
-      <section className="card" aria-label="Critères" style={{ padding: '16px 18px', display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 18 }}>
+      <section className="card crit" aria-label="Critères">
         <label className="field"><span className="lbl">Date</span>
           <input className="input" type="date" required min={toParis(new Date()).date} value={c.date} onChange={(e) => set({ date: e.target.value })} />
         </label>
@@ -246,10 +246,14 @@ export function Reserve() {
           <span className="lbl" id="dur-l">Durée</span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 8, height: 36 }}>
             <button type="button" className="step" aria-label="Réduire la durée" disabled={c.dur <= lo} onClick={() => set({ dur: c.dur - 5 })}>−</button>
-            <Roll value={c.dur} className="num" style={{ minWidth: 64, textAlign: 'center', fontWeight: 500 }} aria-live="polite">{fmtDuration(c.dur)}</Roll>
+            <Roll value={c.dur} className="num dur-v" aria-live="polite">{fmtDuration(c.dur)}</Roll>
             <button type="button" className="step" aria-label="Allonger la durée" disabled={c.dur >= hi} onClick={() => set({ dur: c.dur + 5 })}>+</button>
           </span>
         </div>
+        <button type="button" className="btn btn-s filt-t" aria-expanded={filtersOpen} aria-controls="filt" onClick={() => setFiltersOpen(!filtersOpen)}>
+          Filtres{nFilters > 0 && <span className="filt-n num">{nFilters}</span>}<span className="muted" style={{ marginLeft: 'auto' }}>{filtersOpen ? '▴' : '▾'}</span>
+        </button>
+        <div id="filt" className={filtersOpen ? 'filt open' : 'filt'}>
         <label className="field"><span className="lbl">Étage</span>
           <select className="input" value={c.floor} onChange={(e) => set({ floor: e.target.value })}>
             <option value="">Tous les étages</option>
@@ -275,9 +279,15 @@ export function Reserve() {
             ))}
           </div>
         )}
+        </div>
       </section>
 
       <section aria-label="Résultats" className="stack">{results}</section>
+
+      {week && startAt && (
+        <Week space={week} date={c.date} start={+start} dur={c.dur} onClose={() => setWeek(null)}
+          onPick={(date, t) => { set({ date, time: toParis(new Date(t)).time }); setWeek(null) }} />
+      )}
 
       <ConfirmDialog open={!!pending} title="Réserver cet espace ?" confirmLabel="Confirmer la réservation" cancelLabel="Retour"
         busy={!!busyId} onConfirm={book} onCancel={() => setPending(null)}>

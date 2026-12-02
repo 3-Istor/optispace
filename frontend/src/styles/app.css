@@ -63,13 +63,39 @@ button.ntf:hover{background:rgba(14,23,38,.03)}
 .day{padding:13px 16px 9px;font:600 12px 'DM Sans',system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#5B6676}
 .btn.danger{color:#B4232A}
 
-/* Day strip of a space: green when free, grey when taken, blue frame on the searched slot */
+/* Day strip (wide screens) and week of a space: green when free, hatched slate with times when taken, blue frame on
+   the searched slot, blue ghost under the pointer. Phones get the free ranges as chips (.slots) instead of the strip. */
 .tl{display:flex;flex-direction:column;gap:4px;min-width:0}
-.tl-b{position:relative;height:14px;border-radius:4px;background:#E6F4EC;overflow:hidden}
-.tl-b i{position:absolute;top:0;bottom:0;background:#C9CFD8}
-.tl-b i.sel{background:transparent;border:2px solid #1E56D6;border-radius:4px;box-sizing:border-box;transition:left var(--t2) var(--e-out),width var(--t2) var(--e-out)}
+.tl-b,.wk-b{position:relative;border-radius:6px;background:#E3F4EA;overflow:hidden;user-select:none}
+.tl-b{height:30px}
+.tl-b i,.wk-b i{position:absolute;font-style:normal;font-size:11px;font-weight:500;color:#FFFFFF;overflow:hidden;white-space:nowrap;text-align:center}
+.tl-b i{top:0;bottom:0;line-height:30px}
+.tl-b i:not(.sel,.hov),.wk-b i.wk-busy{background:repeating-linear-gradient(135deg,#5B6575 0 6px,#66707F 6px 12px)}
+.tl-b i.sel,.wk-b i.sel{background:transparent;border:2px solid #1E56D6;border-radius:6px;box-sizing:border-box;box-shadow:inset 0 0 0 1px #FFFFFF;transition:left var(--t2) var(--e-out),width var(--t2) var(--e-out),top var(--t2) var(--e-out)}
+.tl-b i.hov,.wk-b i.hov{background:rgba(30,86,214,.16);color:#1747B3;border-radius:4px;pointer-events:none}
 .tl-x{position:relative;height:14px;font-size:11px;color:#8A94A3}
 .tl-x span{position:absolute;top:0;transform:translateX(-50%)}
+.slots{display:none;flex-wrap:wrap;gap:6px;font-size:13px}
+.room-acts{display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.room.hl-2{grid-template-columns:minmax(0,1fr) auto}
+.room.hl-2>.room-day{grid-column:1/-1}
+dialog.modal.wk{width:min(680px,calc(100% - 24px))}
+.wk-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.wk-g{display:grid;grid-template-columns:36px repeat(5,minmax(0,1fr));gap:6px}
+.wk-ax{position:relative;margin-top:22px;font-size:11px;color:#8A94A3}
+.wk-ax span{position:absolute;right:0;transform:translateY(-50%)}
+.wk-d{display:flex;flex-direction:column;gap:6px}
+.wk-h{font-size:12px;font-weight:500;text-align:center;height:16px}
+.wk-b{height:min(396px,56vh);cursor:pointer}
+.wk-b i{left:0;right:0;display:flex;align-items:center;justify-content:center}
+.wk-b i.wk-past{background:#EEF1F5;cursor:default}
+
+/* Criteria: one wrapping row; phones put date, start and duration on one line and fold the filters */
+.crit{padding:16px 18px;display:flex;flex-wrap:wrap;align-items:flex-end;gap:18px}
+.filt{display:contents}
+.filt-t{display:none}
+.filt-n{background:#1E56D6;color:#FFFFFF;border-radius:99px;font-size:11px;padding:1px 7px;margin-left:6px}
+.dur-v{min-width:64px;text-align:center;font-weight:500}
 
 /* Reservation in progress */
 .now{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
@@ -209,11 +235,31 @@ dialog.drawer-wide{width:600px}
 .seg{--r-out:8px;--pad:3px;border-radius:var(--r-out)}
 .toast{border-radius:var(--r-out);padding:var(--pad) var(--pad) var(--pad) 16px}
 
-/* Touch targets: 44 px on phones and touch screens. */
+/* Touch targets: 38 px on phones and touch screens (44 felt oversized to testers, 2/12). */
 @media (max-width:640px),(pointer:coarse){
-  .btn,.input,.chip,.nav-i{height:44px}
-  .step,.bell>summary,.icon-btn,.toast-x{width:44px;height:44px}
-  .seg button{height:38px}
+  .btn,.input,.chip,.nav-i{height:38px}
+  .step,.bell>summary,.icon-btn,.toast-x{width:38px;height:38px}
+  .seg button{height:32px}
+}
+/* Phones: tighter page, and the Réserver rows show chips instead of the strip */
+@media (max-width:640px){
+  .page-h h1{font-size:20px}
+  .hl{padding:10px 12px}
+  .tl{display:none}
+  .slots{display:flex}
+  .wide-only{display:none}
+  .room{grid-template-columns:minmax(0,1fr) auto}
+  .room>.room-day{grid-column:1/-1;order:3}
+  .room .room-acts>.btn{width:auto}
+  .crit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;gap:10px;padding:12px}
+  .crit .input{width:100%;min-width:0}
+  .dur-v{min-width:48px}
+  .filt-t{display:inline-flex;justify-content:flex-start}
+  .filt{display:none}
+  .filt.open{display:flex;flex-direction:column;gap:12px;grid-column:1/-1}
+  .wk-b{height:min(330px,52vh)}
+  .wk-g{grid-template-columns:28px repeat(5,minmax(0,1fr));gap:4px}
+  .wk-b i{font-size:0}
 }
 
 /* Motion: three durations, two curves, and the three gestures of the logo animation: draw (done, validated),
