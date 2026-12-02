@@ -5,6 +5,13 @@ import { Icon, ICONS } from '../ui/Icon.jsx'
 import { Loader } from '../ui/Loader.jsx'
 
 const HOUR = 3600000
+
+// The user's own busy spans ([startMs, endMs]) from the linked calendar; silent on failure, the overlay is a hint.
+export const fetchBusy = (from, to) => api.get(`/me/calendar/busy?from=${encodeURIComponent(new Date(from).toISOString())}&to=${encodeURIComponent(new Date(to).toISOString())}`)
+  .then((r) => r.map((x) => [Date.parse(x.start), Date.parse(x.end)])).catch(() => [])
+
+// Busy spans are drawn as dashed slate outlines under the taken blocks; they change neither free ranges nor clicks.
+const mineTitle = ([a, b]) => `Vous êtes occupé de ${fmtTime(a)} à ${fmtTime(b)}`
 const taken = (spans) => spans.length ? `Pris ${spans.map(([a, b]) => `de ${fmtTime(a)} à ${fmtTime(b)}`).join(', ')}` : 'Aucune réservation ce jour'
 
 // Day window of the strips: 8 h to 19 h, widened to whole hours when the slot goes beyond.
@@ -14,7 +21,7 @@ export function dayWindow(day, start, end) {
 
 // Day strip of a space (wide screens): slate where it is taken, with the times when they fit, blue frame on the
 // searched slot. A click on a free part picks that start; ranges come from freeRanges for the searched duration.
-export function Strip({ spans, ranges, win: [from, to], start, end, onPick }) {
+export function Strip({ spans, mine = [], ranges, win: [from, to], start, end, onPick }) {
   const [hover, setHover] = useState(null)
   const pct = (t) => (Math.min(to, Math.max(from, t)) - from) / (to - from) * 100
   const box = (a, b) => ({ left: `${pct(a)}%`, width: `${pct(b) - pct(a)}%` })
@@ -33,6 +40,9 @@ export function Strip({ spans, ranges, win: [from, to], start, end, onPick }) {
       <div className="tl-b" role="img" aria-label={taken(shown)} style={{ cursor: hover === null ? 'default' : 'pointer' }}
         onPointerMove={(e) => setHover(at(e))} onPointerLeave={() => setHover(null)}
         onClick={(e) => { const t = at(e); if (t !== null && t !== start) onPick(t) }}>
+        {mine.filter(([a, b]) => b > from && a < to).map((m) => (
+          <i key={`m${m[0]}`} className="me" style={box(m[0], m[1])} title={mineTitle(m)}>{pct(m[1]) - pct(m[0]) > 14 ? 'Vous : occupé' : ''}</i>
+        ))}
         {shown.map(([a, b]) => {
           const w = pct(b) - pct(a)
           return <i key={a} style={box(a, b)} title={`Pris de ${fmtTime(a)} à ${fmtTime(b)}`}>{w > 14 ? `${fmtTime(a)}–${fmtTime(b)}` : w > 6 ? fmtTime(a) : ''}</i>
@@ -68,10 +78,11 @@ const weekHead = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', day: 'numer
 
 // Week of one space, Monday to Friday 8 h to 19 h, in a modal: a click on a free part picks that day and start.
 // ponytail: one GET per day and no weekend; a week route and Saturday/Sunday when a company needs them.
-export function Week({ space, date, start, dur, onPick, onClose }) {
+export function Week({ space, date, start, dur, linked, onPick, onClose }) {
   const ref = useRef(null)
   const [monday, setMonday] = useState(() => mondayOf(date))
   const [days, setDays] = useState(null)
+  const [mine, setMine] = useState([])
   const [hover, setHover] = useState(null) // [day, start]
   const ms = dur * 60000
   const dates = [0, 1, 2, 3, 4].map((n) => addDays(monday, n))
@@ -81,8 +92,10 @@ export function Week({ space, date, start, dur, onPick, onClose }) {
     setDays(null)
     Promise.all(dates.map((d) => api.get(`/spaces/${space.id}?date=${d}`).then((r) => busySpans(r.reservations)).catch(() => null)))
       .then((r) => live && setDays(r))
+    if (linked) fetchBusy(fromParis(dates[0], '00:00'), fromParis(addDays(monday, 5), '00:00')).then((r) => live && setMine(r))
+    else setMine([])
     return () => { live = false }
-  }, [space.id, monday])
+  }, [space.id, monday, linked])
 
   const col = (d, i) => {
     const from = +fromParis(d, '08:00')
@@ -103,6 +116,9 @@ export function Week({ space, date, start, dur, onPick, onClose }) {
           onPointerMove={(e) => { const t = at(e); setHover(t === null ? null : [d, t]) }} onPointerLeave={() => setHover(null)}
           onClick={(e) => { const t = at(e); if (t !== null) onPick(d, t) }}>
           {past > from && <i className="wk-past" style={box(from, past)} />}
+          {mine.filter(([a, b]) => b > from && a < to).map((m) => (
+            <i key={`m${m[0]}`} className="me" style={box(m[0], m[1])} title={mineTitle(m)}>{pct(m[1]) - pct(m[0]) > 9 ? 'Vous : occupé' : ''}</i>
+          ))}
           {spans?.map(([a, b]) => <i key={a} className="wk-busy" style={box(a, b)}>{pct(b) - pct(a) > 9 ? `${fmtTime(a)}–${fmtTime(b)}` : ''}</i>)}
           {d === date && <i className="sel" style={box(start, start + ms)} />}
           {hover?.[0] === d && <i className="hov" style={box(hover[1], hover[1] + ms)}>{fmtTime(hover[1])}</i>}
@@ -128,6 +144,12 @@ export function Week({ space, date, start, dur, onPick, onClose }) {
           {dates.map(col)}
         </div>
       ) : <Loader label="Chargement de la semaine" />}
+      {linked && (
+        <div className="wk-lg muted">
+          <span><i className="wk-busy" />Salle prise</span>
+          <span><i className="me" />Vous êtes occupé (votre agenda)</span>
+        </div>
+      )}
     </dialog>
   )
 }

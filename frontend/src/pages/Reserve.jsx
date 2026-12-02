@@ -13,7 +13,7 @@ import { Roll, Seg, Tick } from '../ui/motion.jsx'
 import { PageHeader } from '../ui/Shell.jsx'
 import { StatusBadge } from '../ui/StatusBadge.jsx'
 import { toast } from '../ui/Toast.jsx'
-import { dayWindow, Slots, Strip, Week } from './Slots.jsx'
+import { dayWindow, fetchBusy, Slots, Strip, Week } from './Slots.jsx'
 
 // Spec §3 type defaults as [min, max, initial] minutes, used until /spaces gives each space's
 // effective min/max (employees cannot read /settings). The server still judges: 422 INVALID_SLOT.
@@ -33,7 +33,7 @@ function initialCriteria(query) {
   return { type, date, time, dur: asked > 0 ? Math.min(hi, Math.max(lo, asked)) : dflt, cap: 0, floor: '', eq: [] }
 }
 
-export function Reserve() {
+export function Reserve({ me }) {
   const { query } = useRoute()
   const [c, setC] = useState(() => initialCriteria(query))
   const [booked, setBooked] = useState([]) // ids booked here for the current criteria
@@ -53,6 +53,14 @@ export function Reserve() {
   const startAt = isNaN(start) ? null : start.toISOString()
   const endAt = startAt && new Date(+start + c.dur * 60000).toISOString()
   const eqKey = c.eq.join('|')
+  const linked = !!me?.calendar?.source_linked
+  const [mine, setMine] = useState([]) // the user's own busy spans on the chosen day
+  useEffect(() => {
+    let live = true
+    setMine([])
+    if (linked && c.date) fetchBusy(fromParis(c.date, '00:00'), +fromParis(c.date, '00:00') + 24 * HOUR).then((r) => live && setMine(r))
+    return () => { live = false }
+  }, [linked, c.date])
 
   const load = useCallback(async () => {
     if (!startAt) return null
@@ -133,7 +141,7 @@ export function Reserve() {
     const day = (s, spans) => {
       const ranges = freeRanges(spans, Math.max(win[0], Date.now()), win[1], c.dur * 60000)
       return <>
-        <Strip spans={spans} ranges={ranges} win={win} start={+start} end={end} onPick={pick} />
+        <Strip spans={spans} mine={mine} ranges={ranges} win={win} start={+start} end={end} onPick={pick} />
         <Slots ranges={ranges} start={+start} end={end} onPick={pick} />
       </>
     }
@@ -285,7 +293,7 @@ export function Reserve() {
       <section aria-label="Résultats" className="stack">{results}</section>
 
       {week && startAt && (
-        <Week space={week} date={c.date} start={+start} dur={c.dur} onClose={() => setWeek(null)}
+        <Week space={week} linked={linked} date={c.date} start={+start} dur={c.dur} onClose={() => setWeek(null)}
           onPick={(date, t) => { set({ date, time: toParis(new Date(t)).time }); setWeek(null) }} />
       )}
 
