@@ -29,8 +29,9 @@ A CNP app made from the FastAPI + React template: a FastAPI backend, a React
 - Company SSO (Keycloak) protects the whole URL, `/api/*` included, before a
   request reaches nginx. The backend does no login of its own. To find out
   who the user is, see the `using-cnp-services` skill. Exceptions are listed in
-  `ingress.publicPaths` (`deploy/values-frontend.yaml`): the Swagger pages and
-  `POST /api/v1/telemetry`, which the backend guards with the device key.
+  `ingress.publicPaths` (`deploy/values-frontend.yaml`): the Swagger pages,
+  `POST /api/v1/telemetry`, which the backend guards with the device key, and
+  `GET /api/v1/calendar.ics`, which it guards with the feed token in the query.
 - Configuration comes only from environment variables, read in
   `backend/app/config.py` (`Settings`). The platform sets `DB_TYPE=postgres`,
   `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`, and injects every
