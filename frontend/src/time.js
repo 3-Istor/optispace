@@ -101,3 +101,25 @@ export function nextFree(spans, from, ms, limit) {
   }
   return t + ms <= limit ? t : null
 }
+
+// Free [start, end] gaps of the window [from, to] around sorted spans where `ms` fit; starts on 5-minute boundaries.
+export function freeRanges(spans, from, to, ms) {
+  const out = []
+  let t = Math.ceil(from / SLOT_MS) * SLOT_MS
+  for (const [start, end] of [...spans, [to, to]]) {
+    const b = Math.min(start, to)
+    if (b > t && b - t >= ms) out.push([t, b])
+    t = Math.max(t, Math.ceil(end / SLOT_MS) * SLOT_MS)
+    if (t >= to) break
+  }
+  return out
+}
+
+// Start for a click at `t` on a day strip: the 5-minute slot under it, pulled back so `ms` end inside its free
+// range (ranges from freeRanges with the same ms); null on a taken or past part.
+export function pickStart(ranges, t, ms) {
+  const r = ranges.find(([a, b]) => a <= t && t < b)
+  if (!r) return null
+  const floor = (x) => Math.floor(x / SLOT_MS) * SLOT_MS
+  return Math.max(r[0], Math.min(floor(t), floor(r[1] - ms)))
+}

@@ -93,7 +93,7 @@ A CNP app made from the FastAPI + React template: a FastAPI backend, a React
 - The browser bundle is public: no secret, token or internal URL in frontend code.
 - UI rules (`frontend/src/styles/app.css`): one frame level per block (inside a
   `.card`, spacing and hairlines only; borders are for what can be clicked),
-  concentric corners (inner radius = outer radius - padding, 14/6/8), 44 px
+  concentric corners (inner radius = outer radius - padding, 14/6/8), 38 px
   touch targets on phones. A list is one `.card.rows` with one `.hl` row per item,
   separated by hairlines, never a card per row. Space states use three colours (green free, orange
   awaiting presence, red occupied) and grey for an offline or sealed device.
