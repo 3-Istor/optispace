@@ -1,0 +1,294 @@
+import hashlib
+import socket
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import icalendar
+import pytest
+from sqlalchemy import select
+
+from app.errors import DomainError
+from app.models import AppUser
+from app.models.enums import ReservationStatus
+from app.services import calendar
+from app.testkit import at, book, make_space, make_user
+
+START = datetime(2026, 11, 2, 0, 0, tzinfo=timezone.utc)
+END = START + timedelta(days=7)
+PUBLIC = "93.184.216.34"
+
+
+def utc(day, hour):
+    return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
+
+
+def ics(*events: str) -> str:
+    return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\n" + "".join(events) + "END:VCALENDAR\r\n"
+
+
+def vevent(uid, dtstart, dtend, extra="") -> str:
+    """dtstart/dtend are full property tails, e.g. ":20261103T100000Z" or ";TZID=Europe/Paris:20261103T100000"."""
+    return (f"BEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:20261101T000000Z\r\nDTSTART{dtstart}\r\nDTEND{dtend}\r\n"
+            f"{extra}END:VEVENT\r\n")
+
+
+def resolve_to(monkeypatch, *ips):
+    def fake(host, port, *a, **k):
+        return [(socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port)) for ip in ips]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake)
+
+
+def ok(body, seen=None):
+    def handler(request):
+        if seen is not None:
+            seen.append(request)
+        return httpx.Response(200, content=body if isinstance(body, bytes) else body.encode())
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.fixture(autouse=True)
+def public_dns(monkeypatch):
+    resolve_to(monkeypatch, PUBLIC)
+
+
+def busy(url="https://cal.example.com/a.ics", transport=None, end=END):
+    return calendar.fetch_busy(url, START, end, transport=transport)
+
+
+def code_of(call):
+    with pytest.raises(DomainError) as e:
+        call()
+    return e.value.status, e.value.code
+
+
+# --- URL safety
+
+@pytest.mark.parametrize("ips", [
+    ["10.0.0.5"], ["127.0.0.1"], ["169.254.169.254"], ["::1"], [PUBLIC, "10.0.0.5"], ["::ffff:10.0.0.5"],
+])
+def test_non_public_addresses_refused(monkeypatch, ips):
+    resolve_to(monkeypatch, *ips)
+    assert code_of(lambda: busy(transport=ok(ics()))) == (422, "CALENDAR_URL_INVALID")
+
+
+def test_other_schemes_refused():
+    assert code_of(lambda: busy("ftp://cal.example.com/a.ics", ok(ics()))) == (422, "CALENDAR_URL_INVALID")
+
+
+def test_webcal_is_read_as_https_on_the_verified_address():
+    seen = []
+    busy("webcal://cal.example.com/a.ics?x=1", ok(ics(), seen))
+    req = seen[0]
+    assert (req.url.scheme, req.url.host, req.url.path) == ("https", PUBLIC, "/a.ics")
+    assert req.headers["host"] == "cal.example.com"
+    assert req.extensions["sni_hostname"] == "cal.example.com"
+
+
+def test_redirect_to_private_address_refused(monkeypatch):
+    def fake(host, port, *a, **k):
+        ip = "10.0.0.5" if host == "internal.example.com" else PUBLIC
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake)
+    t = httpx.MockTransport(lambda r: httpx.Response(302, headers={"Location": "https://internal.example.com/x"}))
+    assert code_of(lambda: busy(transport=t)) == (422, "CALENDAR_URL_INVALID")
+
+
+def test_redirect_to_other_scheme_refused():
+    t = httpx.MockTransport(lambda r: httpx.Response(302, headers={"Location": "http://cal.example.com/x"}))
+    assert code_of(lambda: busy(transport=t)) == (422, "CALENDAR_URL_INVALID")
+
+
+def test_three_redirects_followed_four_refused():
+    hops = []
+
+    def handler(request):
+        hops.append(request.url.path)
+        if len(hops) <= 3:
+            return httpx.Response(302, headers={"Location": f"/r{len(hops)}"})
+        return httpx.Response(200, content=ics().encode())
+
+    assert busy(transport=httpx.MockTransport(handler)) == []
+    assert len(hops) == 4
+
+    t = httpx.MockTransport(lambda r: httpx.Response(302, headers={"Location": "/again"}))
+    assert code_of(lambda: busy(transport=t)) == (502, "CALENDAR_UNREACHABLE")
+
+
+def test_body_over_2mb_refused():
+    assert code_of(lambda: busy(transport=ok(b"x" * (2 * 1024 * 1024 + 1)))) == (502, "CALENDAR_UNREADABLE")
+
+
+def test_not_icalendar_refused():
+    assert code_of(lambda: busy(transport=ok("<html>hello</html>"))) == (502, "CALENDAR_UNREADABLE")
+
+
+def test_http_error_and_network_error_unreachable():
+    t = httpx.MockTransport(lambda r: httpx.Response(404))
+    assert code_of(lambda: busy(transport=t)) == (502, "CALENDAR_UNREACHABLE")
+
+    def boom(request):
+        raise httpx.ConnectTimeout("slow")
+
+    assert code_of(lambda: busy(transport=httpx.MockTransport(boom))) == (502, "CALENDAR_UNREACHABLE")
+
+
+def test_unresolvable_host_unreachable(monkeypatch):
+    def fail(*a, **k):
+        raise socket.gaierror("nope")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    assert code_of(lambda: busy(transport=ok(ics()))) == (502, "CALENDAR_UNREACHABLE")
+
+
+# --- Parsing
+
+def test_weekly_meeting_expanded():
+    body = ics(vevent("w", ":20261026T080000Z", ":20261026T090000Z", "RRULE:FREQ=WEEKLY;BYDAY=MO\r\n"))
+    assert busy(transport=ok(body), end=START + timedelta(days=8)) == [(utc(2, 8), utc(2, 9)), (utc(9, 8), utc(9, 9))]
+
+
+def test_transparent_cancelled_and_all_day_skipped():
+    body = ics(
+        vevent("t", ":20261103T100000Z", ":20261103T110000Z", "TRANSP:TRANSPARENT\r\n"),
+        vevent("c", ":20261103T100000Z", ":20261103T110000Z", "STATUS:CANCELLED\r\n"),
+        vevent("d", ";VALUE=DATE:20261104", ";VALUE=DATE:20261105"),
+        vevent("k", ":20261105T100000Z", ":20261105T110000Z"),
+    )
+    assert busy(transport=ok(body)) == [(utc(5, 10), utc(5, 11))]
+
+
+def test_paris_tzid_and_floating_converted_to_utc():
+    body = ics(
+        vevent("p", ";TZID=Europe/Paris:20261103T100000", ";TZID=Europe/Paris:20261103T110000"),
+        vevent("f", ":20261104T100000", ":20261104T110000"),
+    )
+    assert busy(transport=ok(body)) == [(utc(3, 9), utc(3, 10)), (utc(4, 9), utc(4, 10))]
+
+
+# --- Routes
+
+@pytest.fixture
+def fake_fetch(monkeypatch):
+    def fetch(url, start, end, **k):
+        return [(START, START + timedelta(hours=1)), (START + timedelta(days=1), START + timedelta(days=1, hours=1))]
+
+    monkeypatch.setattr(calendar, "fetch_busy", fetch)
+
+
+def user_row(db):
+    db.expire_all()
+    return db.scalar(select(AppUser).where(AppUser.keycloak_sub == "u1"))
+
+
+def test_put_source_stores_and_counts(client, db, fake_fetch):
+    r = client.put("/api/v1/me/calendar/source", json={"url": "https://x.example/a.ics", "provider": "google"})
+    assert r.status_code == 200 and r.json() == {"busy_next_7_days": 2}
+    assert user_row(db).calendar_url == "https://x.example/a.ics"
+    assert user_row(db).calendar_provider == "google"
+
+
+def test_put_source_failure_stores_nothing(client, db, monkeypatch):
+    def fail(*a, **k):
+        raise DomainError(502, "CALENDAR_UNREACHABLE")
+
+    monkeypatch.setattr(calendar, "fetch_busy", fail)
+    r = client.put("/api/v1/me/calendar/source", json={"url": "https://x.example/a.ics", "provider": "other"})
+    assert (r.status_code, r.json()) == (502, {"detail": "CALENDAR_UNREACHABLE"})
+    assert user_row(db).calendar_url is None and user_row(db).calendar_provider is None
+
+
+def test_put_source_validates_body(client, fake_fetch):
+    assert client.put("/api/v1/me/calendar/source", json={"url": "https://x/", "provider": "icq"}).status_code == 422
+    assert client.put("/api/v1/me/calendar/source", json={"url": "h" * 2001, "provider": "other"}).status_code == 422
+
+
+def test_me_flags_never_url(client, fake_fetch):
+    assert client.get("/api/v1/me").json()["calendar"] == {
+        "source_provider": None, "source_linked": False, "feed_linked": False}
+    client.put("/api/v1/me/calendar/source", json={"url": "https://secret.example/tok.ics", "provider": "apple"})
+    client.post("/api/v1/me/calendar/feed")
+    r = client.get("/api/v1/me")
+    assert r.json()["calendar"] == {"source_provider": "apple", "source_linked": True, "feed_linked": True}
+    assert "secret.example" not in r.text
+
+
+def test_delete_source(client, db, fake_fetch):
+    client.put("/api/v1/me/calendar/source", json={"url": "https://x.example/a.ics", "provider": "apple"})
+    assert client.delete("/api/v1/me/calendar/source").status_code == 204
+    assert user_row(db).calendar_url is None and user_row(db).calendar_provider is None
+
+
+def test_busy_route(client, fake_fetch):
+    q = {"from": "2026-11-02T00:00:00Z", "to": "2026-11-05T00:00:00Z"}
+    assert client.get("/api/v1/me/calendar/busy", params=q).json() == []
+    client.put("/api/v1/me/calendar/source", json={"url": "https://x.example/a.ics", "provider": "other"})
+    assert client.get("/api/v1/me/calendar/busy", params=q).json()[0] == {
+        "start": "2026-11-02T00:00:00Z", "end": "2026-11-02T01:00:00Z"}
+
+
+def test_busy_range_limits(client, fake_fetch):
+    def status(a, b):
+        return client.get("/api/v1/me/calendar/busy", params={"from": a, "to": b}).status_code
+
+    assert status("2026-11-02T00:00:00Z", "2026-11-10T00:00:01Z") == 422
+    assert status("2026-11-02T00:00:00Z", "2026-11-02T00:00:00Z") == 422
+    assert status("2026-11-02T00:00:00Z", "2026-11-10T00:00:00Z") == 200
+
+
+def test_staff_refused(client, claims):
+    claims.update(groups=["project-members"], organization=[])
+    assert client.put("/api/v1/me/calendar/source", json={"url": "https://x/", "provider": "other"}).status_code == 403
+    q = {"from": "2026-11-02T00:00:00Z", "to": "2026-11-03T00:00:00Z"}
+    assert client.get("/api/v1/me/calendar/busy", params=q).status_code == 403
+    assert client.delete("/api/v1/me/calendar/source").status_code == 403
+    assert client.post("/api/v1/me/calendar/feed").status_code == 403
+    assert client.delete("/api/v1/me/calendar/feed").status_code == 403
+
+
+# --- Public feed
+
+def feed(client, token):
+    return client.get("/api/v1/calendar.ics", params={} if token is None else {"token": token})
+
+
+def test_feed_unknown_token_404(client):
+    client.post("/api/v1/me/calendar/feed")
+    for token in (None, "", "nope"):
+        r = feed(client, token)
+        assert (r.status_code, r.json()) == (404, {"detail": "NOT_FOUND"})
+
+
+def test_feed_token_stored_hashed_and_replaced(client, db):
+    old = client.post("/api/v1/me/calendar/feed").json()["token"]
+    assert user_row(db).feed_token_hash == hashlib.sha256(old.encode()).hexdigest()
+    assert feed(client, old).status_code == 200
+    new = client.post("/api/v1/me/calendar/feed").json()["token"]
+    assert new != old and feed(client, old).status_code == 404 and feed(client, new).status_code == 200
+    assert client.delete("/api/v1/me/calendar/feed").status_code == 204
+    assert feed(client, new).status_code == 404
+
+
+def test_feed_content(client, db):
+    token = client.post("/api/v1/me/calendar/feed").json()["token"]  # creates the user row
+    me = user_row(db)
+    kept = book(db, make_space(db, "Salle Alpha", floor=2), at("10:00"), at("11:00"), user=me)
+    released = book(db, make_space(db, "Bulle 9"), at("12:00"), at("13:00"), user=me,
+                    status=ReservationStatus.RELEASED, released_at=at("12:20"))
+    book(db, make_space(db, "Bulle 8"), at("14:00"), at("15:00"), user=me,
+         status=ReservationStatus.CANCELLED, cancelled_at=at("13:00"))
+    book(db, make_space(db, "Bulle 7"), at("16:00"), at("17:00"), user=make_user(db, "other"))
+    book(db, make_space(db, "Bulle 6"), at("10:00").replace(year=2027), at("11:00").replace(year=2027), user=me)
+
+    r = feed(client, token)
+    assert r.headers["content-type"] == "text/calendar; charset=utf-8"
+    cal = icalendar.Calendar.from_ical(r.content)
+    assert cal["X-WR-CALNAME"] == "OptiSpace" and cal["PRODID"] == "-//OptiSpace//FR"
+    events = {str(e["UID"]): e for e in cal.walk("VEVENT")}
+    assert set(events) == {f"{kept.id}@optispace", f"{released.id}@optispace"}
+    e = events[f"{kept.id}@optispace"]
+    assert str(e["SUMMARY"]) == "OptiSpace · Salle Alpha" and str(e["LOCATION"]) == "Étage 2"
+    assert e["DTSTART"].dt == at("10:00") and e["DTEND"].dt == at("11:00")
+    assert events[f"{released.id}@optispace"]["DTEND"].dt == at("12:20")

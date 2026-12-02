@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import AppUser
-from app.schemas.me import MeOut, MePatch, Profile
+from app.schemas.me import CalendarState, MeOut, MePatch, Profile
 from app.security import acting_claims, get_app_user
 from app.services import settings
 
@@ -16,6 +16,8 @@ def _out(db: Session, user: AppUser, claims: dict) -> MeOut:
     else:
         role, delay = "facility_manager" if user.is_fm else "employee", settings.get(db, user.organization).absence_delay_min
     return MeOut(**Profile.model_validate(user).model_dump(), role=role, absence_delay_min=delay,
+                 calendar=CalendarState(source_provider=user.calendar_provider, source_linked=user.calendar_url is not None,
+                                        feed_linked=user.feed_token_hash is not None),
                  can_switch_view=claims.get("can_switch_view", False))
 
 
