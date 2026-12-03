@@ -12,7 +12,26 @@ from app.services import booking, company, insights
 from app.services.notifications import PARIS
 
 MAX_DAYS = 93
-SPACE_DROPPED = {"period_min", "unknown_min", "reserved_initial_min", "evaluated_count", "released_min"}
+MAX_RECOMMENDATIONS = 8
+DURATIONS = ("occupied_reserved_min", "occupied_unreserved_min", "reserved_empty_min", "released_min")
+COLUMNS = ["id", "name", "type", *DURATIONS, "reserved_initial_min", "observed_min", "unknown_min", "used_pct",
+           "no_show_count", "reliable", *(f"prev_{k}" for k in (*DURATIONS, "observed_min"))]
+
+
+def _round(value):
+    """Floats to 1 decimal, recursively."""
+    if isinstance(value, float):
+        return round(value, 1)
+    if isinstance(value, dict):
+        return {k: _round(v) for k, v in value.items()}
+    return value
+
+
+def _row(s: dict) -> list:
+    k, p = s["kpis"], s["previous"]
+    return _round([s["id"], s["name"], s["type"], *(k[d] for d in DURATIONS), k["reserved_initial_min"],
+                   k["observed_min"], k["unknown_min"], k["used_pct"], k["no_show_count"], s["reliable"],
+                   *(p[d] for d in (*DURATIONS, "observed_min"))])
 _DATES = {"from_date": {"type": "string", "description": "First day, YYYY-MM-DD, inclusive, Paris time"},
           "to_date": {"type": "string", "description": "Last day, YYYY-MM-DD, inclusive, Paris time"}}
 
@@ -22,7 +41,8 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "company_insights",
      "description": "Occupancy figures of the whole company over a period (max 93 days, dates YYYY-MM-DD, Paris, "
-                    "inclusive): totals, previous period, per-space KPIs, summary and recommendations. "
+                    "inclusive): totals, previous period, one table row per space (columns/rows, prev_ = previous period, "
+                    "cut at the same point as the current one), summary and the top 8 recommendations. "
                     "Durations are in minutes.",
      "input_schema": {"type": "object", "properties": _DATES, "required": ["from_date", "to_date"]}},
     {"name": "space_insights",
@@ -58,11 +78,13 @@ def _list_spaces(db: Session, organization: str, args: dict, now: datetime) -> d
 def _company_insights(db: Session, organization: str, args: dict, now: datetime) -> dict:
     frm, to = _period(args)
     body = company.compute(db, organization, frm, to, now, max_days=MAX_DAYS)
-    # Keeps 20 spaces under 8 kB: no per-space previous period or equipment, fewer counters (totals keep them all).
-    body["spaces"] = [{**{k: v for k, v in s.items() if k not in ("previous", "equipment", "kpis")},
-                       "kpis": {k: round(v, 1) if isinstance(v, float) else v
-                                for k, v in s["kpis"].items() if k not in SPACE_DROPPED}} for s in body["spaces"]]
-    return body
+    # Table rows and a capped recommendation list keep 20 spaces under 8 kB.
+    return {"period": body["period"], "previous_period": body["previous_period"], "status": body["status"],
+            "totals": _round(body["totals"]), "previous_totals": _round(body["previous_totals"]),
+            "spaces": {"columns": COLUMNS, "rows": [_row(s) for s in body["spaces"]]},
+            "summary": body["summary"],
+            "recommendations": [{k: v for k, v in r.items() if k != "space_id"}
+                                for r in body["recommendations"][:MAX_RECOMMENDATIONS]]}
 
 
 def _space_insights(db: Session, organization: str, args: dict, now: datetime) -> dict:
@@ -78,7 +100,8 @@ def _space_insights(db: Session, organization: str, args: dict, now: datetime) -
         hour = datetime.fromisoformat(h["start_at"]).astimezone(PARIS).hour
         profile.setdefault(hour, Counter()).update({k: h[k] for k in ("reserved_min", "used_min", "occupied_min")})
     return {"space": {"id": str(space.id), "name": space.name}, "period": body["period"], "status": body["status"],
-            "kpis": body["kpis"], "by_hour": [{"hour": h, **profile[h]} for h in sorted(profile)]}
+            "kpis": _round(body["kpis"]),
+            "by_hour": [{"hour": h, **profile[h]} for h in sorted(profile) if any(profile[h].values())]}
 
 
 _RUN = {"list_spaces": _list_spaces, "company_insights": _company_insights, "space_insights": _space_insights}
