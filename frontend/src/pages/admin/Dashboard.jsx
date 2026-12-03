@@ -23,6 +23,7 @@ const DURATIONS = [
   ['reserved_empty_min', 'Réservé sans personne', '#E8A3A3', false],
   ['released_min', 'Libéré pour les autres', '#7CCB9C', true],
 ]
+const UNMEASURED = 'repeating-linear-gradient(135deg, #A7B0BD 0 2px, transparent 2px 5px)'
 const SHORT_TYPES = { meeting_room: 'Salle', individual_booth: 'Bulle' }
 const DAYS = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.']
 const TODO = ['new', 'offline', 'sealed']
@@ -41,12 +42,10 @@ const dur = (v) => fmtDuration(Math.round(v))
 const pts = (v) => `${v} pt${v > 1 ? 's' : ''}`
 const ofReserved = (k, key) => (k.reserved_initial_min ? `${pct(100 * k[key] / k.reserved_initial_min)} du temps réservé` : 'aucune réservation')
 
-// From Paris midnight `days - 1` days ago to now, on whole minutes.
+// From Paris midnight `days - 1` days ago to the next Paris midnight; the backend cuts the period at now.
 function bounds(days) {
-  const from = fromParis(toParis(new Date(Date.now() - (days - 1) * 864e5)).date, '00:00')
-  // At least one minute after from: "Aujourd’hui" just after midnight would otherwise send from == to.
-  const to = new Date(Math.max(+from + 6e4, Math.floor(Date.now() / 6e4) * 6e4))
-  return new URLSearchParams({ from: from.toISOString(), to: to.toISOString() })
+  const day = (n) => new Date(Date.parse(`${toParis(new Date()).date}T12:00Z`) + n * 864e5).toISOString().slice(0, 10)
+  return new URLSearchParams({ from: fromParis(day(1 - days), '00:00').toISOString(), to: fromParis(day(1), '00:00').toISOString() })
 }
 
 // "lun.–ven., 9 h–18 h"; days that do not follow each other are listed.
@@ -73,12 +72,13 @@ const Swatch = ({ color, children }) => (
   <span className="st" style={{ fontSize: 12, color: '#5B6676', whiteSpace: 'normal' }}><span style={{ width: 10, height: 10, borderRadius: 2, background: color, flex: 'none' }} />{children}</span>
 )
 
-// The four durations as shares of the space's opening hours; the rest is free or unmeasured time.
+// The four durations and the unmeasured minutes as shares of the space's opening hours; the rest is free time.
 function Bar({ k }) {
-  const label = DURATIONS.map(([key, name]) => `${name.toLowerCase()} ${fmtDuration(k[key])}`).join(', ')
+  const parts = [...DURATIONS, ['unknown_min', 'Non mesuré', UNMEASURED]].filter(([key]) => key !== 'unknown_min' || k[key])
+  const label = parts.map(([key, name]) => `${name.toLowerCase()} ${fmtDuration(k[key])}`).join(', ')
   return (
     <span className="bar wide-only" role="img" aria-label={`Sur ${fmtDuration(k.period_min)} ouvrées : ${label}.`}>
-      {DURATIONS.map(([key, , color]) => <i key={key} style={{ width: `${k.period_min ? (100 * k[key]) / k.period_min : 0}%`, background: color }} />)}
+      {parts.map(([key, , color]) => <i key={key} style={{ width: `${k.period_min ? (100 * k[key]) / k.period_min : 0}%`, background: color }} />)}
     </span>
   )
 }
@@ -270,7 +270,9 @@ export function Dashboard() {
                   <h2 id="syn-h" style={{ fontSize: 15 }}>{PERIODS[period][2]}</h2>
                   <span className="muted" style={{ fontSize: 12 }}>Calculée automatiquement à partir des mesures</span>
                 </div>
-                <p style={{ margin: 0, fontSize: 15, lineHeight: 1.6 }}>{ins.summary.join(' ')}</p>
+                <p className="syn" style={{ margin: 0, fontSize: 15, lineHeight: 1.6 }}>
+                  {ins.summary.map((s, i) => <Fragment key={i}>{i > 0 && ' '}<span className={s.tone ?? undefined}>{s.text}</span></Fragment>)}
+                </p>
                 {ins.recommendations.length > 0 && (
                   <ul className="recs" aria-label="Recommandations">
                     {ins.recommendations.map((r, i) => <li key={i} className={r.level}>{r.text}</li>)}
@@ -300,7 +302,10 @@ export function Dashboard() {
                       {open === sp.id && <Sheet sp={sp} q={q} days={PERIODS[period][1]} open={hours} />}
                     </Fragment>
                   ))}
-                  <div className="legend">{DURATIONS.map(([key, label, color]) => <Swatch key={key} color={color}>{label}</Swatch>)}</div>
+                  <div className="legend">
+                    {DURATIONS.map(([key, label, color]) => <Swatch key={key} color={color}>{label}</Swatch>)}
+                    <Swatch color={UNMEASURED}>Non mesuré</Swatch>
+                  </div>
                 </section>
               )}
             </>}

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from app.models import Observation
-from app.models.enums import ObservationKind, Presence, Source, SpaceType
+from app.models.enums import ObservationKind, Presence, ReservationStatus, Source, SpaceType
 from app.services import company
 from app.testkit import MIN, PARIS, at, book, iso, make_space
 
@@ -78,9 +78,10 @@ def test_company_totals(client, fm, rooms):
     assert (body["totals"]["period_min"], body["totals"]["observed_min"], body["status"]) == (1620, 1140, "partial")
     assert body["totals"]["used_pct"] == pytest.approx(100 * 300 / 420)
     assert body["summary"] == [
-        "7 h réservées sur les heures ouvrées.",
-        "5 h occupées avec réservation, soit 71,4 % du temps réservé.",
-        "2 h réservées sans personne, dont 2 h pour Salle B.",
+        {"text": "7 h réservées sur les heures ouvrées.", "tone": None},
+        {"text": "5 h occupées avec réservation, soit 71,4 % du temps réservé.", "tone": None},
+        {"text": "2 h réservées sans personne, dont 2 h pour Salle B.", "tone": "bad"},
+        {"text": "Pic d'usage : lundi entre 9 h et 11 h.", "tone": None},  # 9 h 120 min, 10 h 60 min over both rooms
     ]
 
 
@@ -97,9 +98,9 @@ def test_company_previous_period(db, fm):
 
 
 @pytest.mark.parametrize("used_until, gap", [
-    ("10:41", "1 point de plus que la période précédente."),  # +0.5 point, half up
-    ("10:45", "3 points de plus que la période précédente."),  # +2.5 points, half up
-    ("10:39", "1 point de moins que la période précédente."),
+    ("10:41", {"text": "1 point de plus que la période précédente.", "tone": "good"}),  # +0.5 point, half up
+    ("10:45", {"text": "3 points de plus que la période précédente.", "tone": "good"}),  # +2.5 points, half up
+    ("10:39", {"text": "1 point de moins que la période précédente.", "tone": "bad"}),
 ])
 def test_company_summary_gap(db, used_until, gap):
     space = make_space(db, "Salle A", ROOM, 6, device=False)
@@ -112,6 +113,19 @@ def test_company_summary_gap(db, used_until, gap):
     assert summary[2] == gap
 
 
+def test_company_summary_peak_and_release(db):
+    space = make_space(db, "Salle A", ROOM, 6, device=False)
+    book(db, space, at("14:00", 3), at("16:00", 3), status=ReservationStatus.RELEASED, released_at=at("14:10", 3))
+    measure(db, space, Presence.ABSENT, at("09:00", 3), at("14:00", 3))
+    measure(db, space, Presence.ABSENT, at("14:00", 3), at("17:00", 3))
+    measure(db, space, Presence.PRESENT, at("17:00", 3), at("17:30", 3))  # a lone half hour: a one-hour peak
+
+    summary = company.compute(db, "demo-a", at("09:00", 3), at("18:00", 3), at("18:01", 3))["summary"]
+
+    assert summary[-2:] == [{"text": "1 h 50 libérées après une absence.", "tone": "good"},
+                            {"text": "Pic d'usage : mardi entre 17 h et 18 h.", "tone": None}]
+
+
 def test_company_previous_open_day(db):
     make_space(db, "Salle A", ROOM, 6, device=False)
 
@@ -120,6 +134,15 @@ def test_company_previous_open_day(db):
     assert result["previous_period"] == {"from": iso(datetime(2026, 10, 30, tzinfo=PARIS)),
                                          "to": iso(datetime(2026, 10, 31, tzinfo=PARIS))}  # Friday
     assert result["previous_totals"]["period_min"] == 180  # Friday cut at 12:00 like Monday
+
+
+def test_company_morning_before_opening(db):
+    """The dashboard sends whole Paris days: before opening, an open day has no data yet, it is not closed."""
+    make_space(db, "Salle A", ROOM, 6, device=False)
+
+    result = company.compute(db, "demo-a", at("00:00", 2), at("00:00", 3), at("08:00", 2))
+
+    assert (result["status"], result["totals"]["period_min"]) == ("no_data", 0)
 
 
 def test_company_coverage_grouped(db):
@@ -143,7 +166,7 @@ def test_company_empty(client, db, fm):
     assert response.status_code == 200
     body = response.json()
     assert (body["spaces"], body["status"], body["summary"], body["recommendations"]) == (
-        [], "no_data", ["Aucun espace suivi."], [])
+        [], "no_data", [{"text": "Aucun espace suivi.", "tone": None}], [])
 
 
 def test_company_closed_day(client, db, fm, frozen_clock):
@@ -154,7 +177,7 @@ def test_company_closed_day(client, db, fm, frozen_clock):
     body = get(client, at("00:00", 7), at("00:00", 8)).json()  # Saturday
 
     assert (body["status"], body["summary"], body["recommendations"]) == (
-        "closed", ["Aucune heure ouvrée sur la période."], [])
+        "closed", [{"text": "Aucune heure ouvrée sur la période.", "tone": None}], [])
 
 
 def test_company_period_limit(client, db, fm):

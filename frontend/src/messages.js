@@ -12,7 +12,7 @@ const ERRORS = {
   DEVICE_NOT_FOUND: 'Ce boîtier n’existe plus. Actualisez la page.',
   SPACE_NOT_FOUND: 'Cet espace n’existe plus. Actualisez la page.',
   SPACE_HAS_DEVICE: 'Cet espace a déjà un boîtier.',
-  INVALID_SETTINGS: 'Chaque durée minimale doit être inférieure ou égale à la durée maximale.',
+  INVALID_SETTINGS: 'Réglages incohérents : durées min ≤ max et ouverture avant fermeture.',
   INVALID_SPACE: 'La durée minimale de l’espace doit être inférieure ou égale à sa durée maximale.',
   INVALID_PERIOD: 'Cette période n’est pas valide : au moins une minute écoulée et 31 jours au plus.',
   TOO_MANY_SPACES: 'Plus de 50 espaces en service : le tableau de bord ne peut pas tous les comparer.',

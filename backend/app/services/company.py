@@ -1,5 +1,6 @@
 """Company-wide insights for the FM dashboard: one row per active space, totals, the previous period,
 French summary sentences and deterministic recommendations (no AI)."""
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -20,6 +21,7 @@ RULES = {"coverage_pct": 80, "observed_min": 300, "unreserved_pct": 10, "unreser
 MAX_SPACES = 50
 PLURAL = {"meeting_room": "salles de réunion", "individual_booth": "bulles"}
 LEVELS = ("bad", "warn", "good")
+WEEKDAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 
 
 def _kpis(values: dict) -> dict:
@@ -70,9 +72,13 @@ def compute(db: Session, organization: str, frm: datetime, to: datetime, now: da
             break
         days += 1
 
-    rows = []
+    rows, by_hour = [], Counter()  # (Paris weekday, hour) -> occupied minutes over the spaces
     for space in spaces:
-        kpis = _kpis(insights.compute(db, space.id, frm, to, now)["kpis"])
+        current = insights.compute(db, space.id, frm, to, now)
+        for h in current["hourly"]:
+            t = datetime.fromisoformat(h["start_at"]).astimezone(PARIS)
+            by_hour[(t.weekday(), t.hour)] += h["occupied_min"]
+        kpis = _kpis(current["kpis"])
         # The shifted "now" cuts the previous period where the current one is cut.
         previous = _kpis(insights.compute(db, space.id, back(frm), back(to), back(now))["kpis"])
         rows.append({"id": str(space.id), "name": space.name, "type": space.type.value, "capacity": space.capacity,
@@ -89,31 +95,48 @@ def compute(db: Session, organization: str, frm: datetime, to: datetime, now: da
     return {
         "period": {"from": iso(frm), "to": iso(to)}, "previous_period": {"from": iso(back(frm)), "to": iso(back(to))},
         "status": status, "totals": totals, "previous_totals": previous_totals, "spaces": rows,
-        "summary": _summary(rows, totals, previous_totals, status),
+        "summary": _summary(rows, totals, previous_totals, status, by_hour),
         "recommendations": _recommendations(rows, open_days) if status != "closed" else [],
     }
 
 
-def _summary(rows: list[dict], t: dict, before: dict, status: str) -> list[str]:
+def _summary(rows: list[dict], t: dict, before: dict, status: str, by_hour: Counter) -> list[dict]:
+    """Sentences with a tone: "good" for a favourable gap, "bad" for a problem, None otherwise."""
+    out = []
+
+    def say(text, tone=None):
+        out.append({"text": text, "tone": tone})
+
     if not rows:
-        return ["Aucun espace suivi."]
+        say("Aucun espace suivi.")
+        return out
     if status in ("closed", "no_data"):
-        return ["Aucune heure ouvrée sur la période." if status == "closed" else "Aucune mesure sur la période."]
-    out = [f"{duration(t['reserved_initial_min'])} réservées sur les heures ouvrées."]
+        say("Aucune heure ouvrée sur la période." if status == "closed" else "Aucune mesure sur la période.")
+        return out
+    say(f"{duration(t['reserved_initial_min'])} réservées sur les heures ouvrées.")
     if t["used_pct"] is not None:
-        out.append(f"{duration(t['occupied_reserved_min'])} occupées avec réservation, "
-                   f"soit {_pct(t['occupied_reserved_min'], t['reserved_initial_min'])} % du temps réservé.")
+        say(f"{duration(t['occupied_reserved_min'])} occupées avec réservation, "
+            f"soit {_pct(t['occupied_reserved_min'], t['reserved_initial_min'])} % du temps réservé.")
         if before["used_pct"] is not None:
             diff = t["used_pct"] - before["used_pct"]
             d = int(Decimal(abs(diff)).quantize(Decimal(1), ROUND_HALF_UP))
-            out.append(f"{d} point{_s(d)} de {'plus' if diff > 0 else 'moins'} que la période précédente." if d
-                       else "Part stable par rapport à la période précédente.")
+            if d:
+                say(f"{d} point{_s(d)} de {'plus' if diff > 0 else 'moins'} que la période précédente.",
+                    "good" if diff > 0 else "bad")
+            else:
+                say("Part stable par rapport à la période précédente.")
     for key, label in (("reserved_empty_min", "réservées sans personne"), ("occupied_unreserved_min", "occupées sans réservation")):
         if t[key]:
             top = max(rows, key=lambda r: r["kpis"][key])
-            out.append(f"{duration(t[key])} {label}, dont {duration(top['kpis'][key])} pour {top['name']}.")
+            say(f"{duration(t[key])} {label}, dont {duration(top['kpis'][key])} pour {top['name']}.", "bad")
     if t["released_min"]:
-        out.append(f"{duration(t['released_min'])} libérées après une absence.")
+        say(f"{duration(t['released_min'])} libérées après une absence.", "good")
+    # Busiest two consecutive hours of one weekday, one hour when its neighbour is empty.
+    busy = [k for k in sorted(by_hour) if by_hour[k]]
+    if busy:
+        day, hour = max(busy, key=lambda k: by_hour[k] + by_hour[(k[0], k[1] + 1)])
+        end = hour + 2 if by_hour[(day, hour + 1)] else hour + 1
+        say(f"Pic d'usage : {WEEKDAYS[day]} entre {hour} h et {end} h.")
     return out
 
 

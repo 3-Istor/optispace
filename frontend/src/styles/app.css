@@ -146,6 +146,8 @@ button.hl.cmp{width:100%;border:0;border-top:1px solid #EEF1F5;background:none;f
 .tag.good{background:#E6F4EC;color:#0F5E32}
 .tag.warn{background:#FDF6EE;color:#8A4A0E}
 .tag.bad{background:#FCEFEF;color:#B4232A}
+.syn .good{color:#0F5E32}
+.syn .bad{color:#B4232A}
 .recs{list-style:none;margin:0;padding:10px 0 0;border-top:1px solid #EEF1F5;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.5}
 .recs li::before{margin-right:6px}
 .recs li.bad::before{content:"▼" / "";color:#D63F45}

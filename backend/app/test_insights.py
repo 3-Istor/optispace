@@ -172,9 +172,9 @@ def test_hourly_series(client, db, claims, frozen_clock, salle):
     body = client.get(f"/api/v1/spaces/{salle.id}/insights", params={"from": iso(at("09:30")), "to": iso(at("12:00"))}).json()
 
     assert body["hourly"] == [
-        {"start_at": iso(at("09:00")), "reserved_min": 30, "used_min": 30},
-        {"start_at": iso(at("10:00")), "reserved_min": 0, "used_min": 0},  # present until 10:30, but not reserved
-        {"start_at": iso(at("11:00")), "reserved_min": 60, "used_min": 0},  # no-show: reserved, released at 11:10
+        {"start_at": iso(at("09:00")), "reserved_min": 30, "used_min": 30, "occupied_min": 30},
+        {"start_at": iso(at("10:00")), "reserved_min": 0, "used_min": 0, "occupied_min": 30},  # present until 10:30, not reserved
+        {"start_at": iso(at("11:00")), "reserved_min": 60, "used_min": 0, "occupied_min": 0},  # no-show, released at 11:10
     ]
     assert sum(h["reserved_min"] for h in body["hourly"]) == body["kpis"]["reserved_initial_min"]
     assert sum(h["used_min"] for h in body["hourly"]) == body["kpis"]["occupied_reserved_min"]
@@ -198,7 +198,21 @@ def test_reserved_empty(db, salle):
 
     k = insights.compute(db, salle.id, at("10:00"), at("11:00"), at("12:00"))["kpis"]
 
-    assert (k["reserved_empty_min"], k["released_min"]) == (10, 50)
+    assert (k["reserved_empty_min"], k["released_min"]) == (10, 0)  # released minutes unmeasured: unknown
+
+
+def test_durations_are_disjoint(db, salle):
+    book(db, salle, at("10:00"), at("12:00"), status=ReservationStatus.RELEASED, released_at=at("10:10"))
+    book(db, salle, at("10:30"), at("12:00"))  # the rest rebooked by someone else
+    minutes(db, salle, Presence.ABSENT, "10:00", "10:30")
+    minutes(db, salle, Presence.PRESENT, "10:30", "12:00")
+
+    k = insights.compute(db, salle.id, at("10:00"), at("12:00"), at("12:01"))["kpis"]
+
+    assert (k["occupied_reserved_min"], k["occupied_unreserved_min"], k["reserved_empty_min"], k["released_min"]) == (
+        90, 0, 10, 20)  # released: 10:10-10:30 only, measured empty and not rebooked
+    parts = ("occupied_reserved_min", "occupied_unreserved_min", "reserved_empty_min", "released_min", "unknown_min")
+    assert sum(k[p] for p in parts) <= k["period_min"]
 
 
 def test_weekend_closed(db, salle):

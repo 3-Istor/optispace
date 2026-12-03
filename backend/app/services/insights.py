@@ -95,7 +95,8 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
         episodes[e.reservation_id].append(e)
     booked = union((r.start_at, r.end_at) for r in reservations)  # R0: initial, kept after a release
     effective = union((r.start_at, booking.effective_end(r)) for r in reservations)
-    released = union((r.released_at, r.end_at) for r in reservations if r.released_at)  # L
+    # L, kept only measured empty and not rebooked, so the four durations never overlap.
+    released = ((observed - occupied) & union((r.released_at, r.end_at) for r in reservations if r.released_at)) - effective
 
     # K-05 population: reservations starting in the period, opening hours or not. A no-show is a no_show
     # episode that released; a presence in the first D minutes is evaluated too; anything else is not.
@@ -126,12 +127,14 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
         "coverage_pct": _rate(len(observed), total), "reserved_empty_min": len((observed - occupied) & effective),
     }
     # One item per clock hour the period touches (UTC and Paris hours share their boundaries). The sums
-    # are reserved_initial_min and occupied_reserved_min.
+    # are reserved_initial_min, occupied_reserved_min and occupied_min.
     lead = frm.minute
     reserved_by_hour = Counter((i + lead) // 60 for i in booked)
     used_by_hour = Counter((i + lead) // 60 for i in occupied & effective)
+    occupied_by_hour = Counter((i + lead) // 60 for i in occupied)
     hourly = [
-        {"start_at": iso(frm + timedelta(minutes=60 * h - lead)), "reserved_min": reserved_by_hour[h], "used_min": used_by_hour[h]}
+        {"start_at": iso(frm + timedelta(minutes=60 * h - lead)), "reserved_min": reserved_by_hour[h],
+         "used_min": used_by_hour[h], "occupied_min": occupied_by_hour[h]}
         for h in range(math.ceil((lead + (to - frm) // MINUTE) / 60) if to > frm else 0)
     ]
     sources = {o.source.value for o in observations}
