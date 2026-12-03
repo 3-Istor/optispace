@@ -40,16 +40,15 @@ def _s(n: int) -> str:
 
 def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datetime) -> dict:
     """`kpis`, `summary` (mode "template_fallback"), `hourly`, `no_shows`, `recommendations` and `warnings`.
-    The period is cut at the current minute: later minutes are not observed yet. Only the company's
-    opening minutes count; a period without any is `closed`."""
+    Only the company's opening minutes count: a requested period without any is `closed`. The period
+    is then cut at the current minute (later minutes are not observed yet); none elapsed is `no_data`."""
     space = db.get(Space, space_id)
     if space is None:
         raise DomainError(404, "SPACE_NOT_FOUND")
     if any(t.second or t.microsecond for t in (frm, to)) or frm >= to:
         raise DomainError(400, "INVALID_PERIOD")
     # UTC: subtracting two datetimes with the same ZoneInfo ignores a DST change between them.
-    frm = frm.astimezone(timezone.utc)
-    to = max(frm, min(to, now.replace(second=0, microsecond=0)).astimezone(timezone.utc))
+    frm, to = frm.astimezone(timezone.utc), to.astimezone(timezone.utc)
 
     def span(a: datetime, b: datetime) -> set[int]:
         """Indexes of the period's minutes that [a, b[ touches."""
@@ -62,6 +61,9 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
         if str(day.isoweekday()) in hours.open_days:  # wall-clock hours, so DST days keep them; close_hour may be 24
             is_open |= span(midnight + timedelta(hours=hours.open_hour), midnight + timedelta(hours=hours.close_hour))
         day += timedelta(days=1)
+    closed = not is_open
+    to = max(frm, min(to, now.replace(second=0, microsecond=0)).astimezone(timezone.utc))
+    is_open = {i for i in is_open if i < (to - frm) // MINUTE}
     total = len(is_open)
 
     def union(intervals) -> set[int]:
@@ -73,9 +75,11 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
     seen = defaultdict(set)
     for o in observations:
         seen[(o.observed_at - frm) // MINUTE].add(o.presence)
-    occupied = {i for i, values in seen.items() if Presence.PRESENT in values} & is_open
-    observed = occupied | {i for i, values in seen.items() if values == {Presence.ABSENT}} & is_open
+    present = {i for i, values in seen.items() if Presence.PRESENT in values}  # all hours, for K-05
+    occupied = present & is_open
+    observed = occupied | ({i for i, values in seen.items() if values == {Presence.ABSENT}} & is_open)
 
+    # No elapsed minute: no reservation can start in the period, skip the query.
     reservations = db.scalars(select(Reservation).where(
         Reservation.space_id == space.id, Reservation.status != ReservationStatus.CANCELLED,
         Reservation.start_at < to, Reservation.end_at > frm,
@@ -87,14 +91,14 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
     effective = union((r.start_at, booking.effective_end(r)) for r in reservations)
     released = union((r.released_at, r.end_at) for r in reservations if r.released_at)  # L
 
-    # K-05 population: reservations starting in the period. A no-show is a no_show episode that released;
-    # a presence in the first D minutes is evaluated too; anything else is not evaluated.
+    # K-05 population: reservations starting in the period, opening hours or not. A no-show is a no_show
+    # episode that released; a presence in the first D minutes is evaluated too; anything else is not.
     delay = timedelta(minutes=hours.absence_delay_min)
     population = [r for r in reservations if frm <= r.start_at < to]
     no_show_list = [r for r in population if any(
         e.kind == EpisodeKind.NO_SHOW and e.outcome == EpisodeOutcome.RELEASED for e in episodes[r.id])]
     evaluated = len(no_show_list) + sum(
-        r not in no_show_list and bool(span(r.start_at, min(r.start_at + delay, r.end_at)) & occupied)
+        r not in no_show_list and bool(span(r.start_at, min(r.start_at + delay, r.end_at)) & present)
         for r in population
     )
     no_shows = [{"reservation_id": str(r.id), "start_at": iso(r.start_at), "end_at": iso(r.end_at),
@@ -131,7 +135,7 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
         "schema_version": "1.0", "room_id": str(space.id), "period": {"from": iso(frm), "to": iso(to)},
         "generated_at": iso(now), "as_of": iso(now), "data_revision": revision, "rules_version": RULES_VERSION,
         "source_mode": (sources.pop() if len(sources) == 1 else "mixed") if sources else None,
-        "status": "closed" if not total else "no_data" if not observed else "ok" if len(observed) == total else "partial",
+        "status": "closed" if closed else "no_data" if not observed else "ok" if len(observed) == total else "partial",
         "kpis": kpis,
         "summary": {
             "status": "ready", "mode": "template_fallback", "text": " ".join(text for _, text in facts),

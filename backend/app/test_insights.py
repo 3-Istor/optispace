@@ -124,13 +124,13 @@ def test_period_after_now_is_cut(db, salle):
     assert result["period"] == {"from": iso(at("09:00")), "to": iso(at("10:30"))}
 
 
-def test_no_elapsed_minute_is_closed(client, db, claims, frozen_clock, salle):
+def test_no_elapsed_minute_is_no_data(client, db, claims, frozen_clock, salle):
     # "Today" just after midnight: valid as sent, nothing elapsed yet.
     frozen_clock.now = at("00:00:30", day=3)
     claims["groups"] = FM
 
     response = client.get(f"/api/v1/spaces/{salle.id}/insights",
-                          params={"from": iso(at("00:00", day=3)), "to": iso(at("00:01", day=3))})
+                          params={"from": iso(at("00:00", day=3)), "to": iso(at("00:00", day=4))})
 
     assert response.status_code == 200
     body = response.json()
@@ -141,7 +141,7 @@ def test_no_elapsed_minute_is_closed(client, db, claims, frozen_clock, salle):
         "released_min": 0, "releases_succeeded": 0, "releases_failed": 0, "coverage_pct": None,
         "reserved_empty_min": 0,
     }
-    assert (body["status"], body["no_shows"], body["warnings"]) == ("closed", [], [])
+    assert (body["status"], body["no_shows"], body["warnings"]) == ("no_data", [], [])
     assert body["period"] == {"from": iso(at("00:00", day=3)), "to": iso(at("00:00", day=3))}
     assert body["summary"]["text"] == (
         "Pour Salle A, de 00:00 à 00:00, l'occupation ne peut pas être évaluée faute d'observations. "
@@ -226,6 +226,30 @@ def test_dst_day(db, salle):
     db.commit()
     sunday = datetime(2026, 3, 29, tzinfo=PARIS)  # 23 hours long: clocks jump from 02:00 to 03:00
 
+    db.add(Observation(  # 09:30 Paris: open, but outside a mask shifted by the DST hour
+        device_id="esp32-A", space_id=salle.id, boot_id="b", seq=1, kind=ObservationKind.HEARTBEAT,
+        presence=Presence.PRESENT, target=None, observed_at=datetime(2026, 3, 29, 9, 30, tzinfo=PARIS),
+        received_at=datetime(2026, 3, 29, 9, 30, tzinfo=PARIS), clock_synced=True, source=Source.SIMULATED,
+    ))
+    db.commit()
+
     result = insights.compute(db, salle.id, sunday, datetime(2026, 3, 30, tzinfo=PARIS), at("00:00"))
 
-    assert result["kpis"]["period_min"] == 540
+    assert (result["kpis"]["period_min"], result["kpis"]["occupied_min"]) == (540, 1)
+
+
+def test_presence_after_hours_still_evaluates_no_show(db, salle):
+    book(db, salle, at("18:00", day=3), at("19:00", day=3))
+    minutes(db, salle, Presence.PRESENT, "18:00", "18:05", day=3)
+
+    k = insights.compute(db, salle.id, at("00:00", day=3), at("00:00", day=4), at("00:00", day=4))["kpis"]
+
+    assert (k["evaluated_count"], k["not_evaluated_count"], k["occupied_min"]) == (1, 0, 0)
+
+
+def test_closed_only_without_open_minutes(db, salle):
+    # 08:00 Paris: Tuesday has opening hours still to come, Saturday has none.
+    tuesday = insights.compute(db, salle.id, at("00:00", day=3), at("00:00", day=4), at("08:00", day=3))
+    saturday = insights.compute(db, salle.id, at("00:00", day=7), at("00:00", day=8), at("08:00", day=7))
+
+    assert (tuesday["status"], tuesday["kpis"]["period_min"], saturday["status"]) == ("no_data", 0, "closed")
