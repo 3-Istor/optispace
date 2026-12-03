@@ -74,7 +74,8 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
     def union(intervals) -> set[int]:
         return set().union(*(span(a, b) for a, b in intervals)) & is_open
 
-    observations = db.scalars(select(Observation).where(
+    # Plain rows, not ORM objects: building one object per minute dominated the company dashboard's time.
+    observations = db.execute(select(Observation.observed_at, Observation.presence, Observation.source).where(
         Observation.space_id == space.id, Observation.observed_at >= frm, Observation.observed_at < to,
     )).all()
     seen = defaultdict(set)
