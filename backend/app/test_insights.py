@@ -1,20 +1,21 @@
 """Exigences POC §6.2, data set J-01 and its variants (Salle A, 09:00-12:00 Paris)."""
+from datetime import datetime
 from unittest.mock import ANY
 
 import pytest
 
-from app.models import AbsenceEpisode, Observation
+from app.models import AbsenceEpisode, Observation, OrgSettings
 from app.models.enums import EpisodeKind, EpisodeOutcome, ObservationKind, Presence, ReservationStatus, Source, SpaceType
-from app.services import insights
-from app.testkit import MIN, at, book, iso, make_space
+from app.services import insights, settings
+from app.testkit import MIN, PARIS, at, book, iso, make_space
 
 FM = ["facility-managers"]
 
 
-def minutes(db, space, presence, start, end):
+def minutes(db, space, presence, start, end, day=2):
     """One valid observation at the start of every minute of [start, end[."""
-    when = at(start)
-    while when < at(end):
+    when = at(start, day)
+    while when < at(end, day):
         db.add(Observation(
             device_id="esp32-A", space_id=space.id, boot_id="b", seq=int(when.timestamp()),
             kind=ObservationKind.HEARTBEAT, presence=presence, target=None, observed_at=when, received_at=when,
@@ -56,6 +57,7 @@ def test_j01(client, db, claims, frozen_clock, salle):
         "reserved_initial_min": 120, "reserved_initial_pct": pytest.approx(200 / 3),  # rates are not rounded
         "no_show_count": 1, "evaluated_count": 2, "not_evaluated_count": 0, "no_show_pct": 50.0,
         "released_min": 50, "releases_succeeded": 1, "releases_failed": 0, "coverage_pct": 100.0,
+        "reserved_empty_min": 10,  # R-B no-show, 11:00-11:10
     }
     assert body["summary"]["text"] == (
         "Pour Salle A, de 09:00 à 12:00, l'occupation observée est de 90 minutes sur 180 (50 %), "
@@ -122,7 +124,7 @@ def test_period_after_now_is_cut(db, salle):
     assert result["period"] == {"from": iso(at("09:00")), "to": iso(at("10:30"))}
 
 
-def test_no_elapsed_minute_is_no_data(client, db, claims, frozen_clock, salle):
+def test_no_elapsed_minute_is_closed(client, db, claims, frozen_clock, salle):
     # "Today" just after midnight: valid as sent, nothing elapsed yet.
     frozen_clock.now = at("00:00:30", day=3)
     claims["groups"] = FM
@@ -137,8 +139,9 @@ def test_no_elapsed_minute_is_no_data(client, db, claims, frozen_clock, salle):
         "occupied_unreserved_min": 0, "occupancy_pct": None, "reserved_initial_min": 0, "reserved_initial_pct": None,
         "no_show_count": 0, "evaluated_count": 0, "not_evaluated_count": 0, "no_show_pct": None,
         "released_min": 0, "releases_succeeded": 0, "releases_failed": 0, "coverage_pct": None,
+        "reserved_empty_min": 0,
     }
-    assert (body["status"], body["no_shows"], body["warnings"]) == ("no_data", [], [])
+    assert (body["status"], body["no_shows"], body["warnings"]) == ("closed", [], [])
     assert body["period"] == {"from": iso(at("00:00", day=3)), "to": iso(at("00:00", day=3))}
     assert body["summary"]["text"] == (
         "Pour Salle A, de 00:00 à 00:00, l'occupation ne peut pas être évaluée faute d'observations. "
@@ -179,3 +182,50 @@ def test_hourly_series(client, db, claims, frozen_clock, salle):
 
 def test_hourly_series_is_empty_without_elapsed_minute(db, salle):
     assert insights.compute(db, salle.id, at("09:00"), at("10:00"), at("08:00"))["hourly"] == []
+
+
+def test_night_minutes_ignored(db, salle):
+    minutes(db, salle, Presence.PRESENT, "20:00", "21:00", day=3)  # Tuesday evening, after 18:00
+
+    k = insights.compute(db, salle.id, at("00:00", day=3), at("00:00", day=4), at("00:00", day=4))["kpis"]
+
+    assert (k["period_min"], k["occupied_min"], k["occupied_unreserved_min"]) == (540, 0, 0)
+
+
+def test_reserved_empty(db, salle):
+    book(db, salle, at("10:00"), at("11:00"), status=ReservationStatus.RELEASED, released_at=at("10:10"))
+    minutes(db, salle, Presence.ABSENT, "10:00", "10:10")
+
+    k = insights.compute(db, salle.id, at("10:00"), at("11:00"), at("12:00"))["kpis"]
+
+    assert (k["reserved_empty_min"], k["released_min"]) == (10, 50)
+
+
+def test_weekend_closed(db, salle):
+    book(db, salle, at("10:00", day=7), at("11:00", day=7))
+
+    result = insights.compute(db, salle.id, at("00:00", day=7), at("00:00", day=8), at("00:00", day=9))
+
+    k = result["kpis"]
+    assert (k["period_min"], k["reserved_initial_min"], result["status"]) == (0, 0, "closed")
+    assert len(result["hourly"]) == 24 and not any(h["reserved_min"] for h in result["hourly"])  # same shape, closed hours 0
+    assert (k["occupancy_pct"], k["coverage_pct"], k["reserved_initial_pct"], k["no_show_pct"]) == (None,) * 4
+
+
+def test_custom_hours(db, salle):
+    db.add(OrgSettings(organization="demo-a", **{**settings.DEFAULTS, "open_hour": 8, "close_hour": 20, "open_days": "123456"}))
+    db.commit()
+
+    result = insights.compute(db, salle.id, at("00:00", day=7), at("00:00", day=8), at("00:00", day=9))
+
+    assert result["kpis"]["period_min"] == 720
+
+
+def test_dst_day(db, salle):
+    db.add(OrgSettings(organization="demo-a", **{**settings.DEFAULTS, "open_days": "1234567"}))
+    db.commit()
+    sunday = datetime(2026, 3, 29, tzinfo=PARIS)  # 23 hours long: clocks jump from 02:00 to 03:00
+
+    result = insights.compute(db, salle.id, sunday, datetime(2026, 3, 30, tzinfo=PARIS), at("00:00"))
+
+    assert result["kpis"]["period_min"] == 540

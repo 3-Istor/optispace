@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
@@ -17,7 +17,7 @@ from app.errors import DomainError
 from app.models import AbsenceEpisode, Observation, Reservation, Space
 from app.models.enums import EpisodeKind, EpisodeOutcome, Presence, ReservationStatus
 from app.services import booking, settings
-from app.services.notifications import hhmm, iso
+from app.services.notifications import PARIS, hhmm, iso
 
 MINUTE = timedelta(minutes=1)
 RULES_VERSION = "1.0"
@@ -40,24 +40,32 @@ def _s(n: int) -> str:
 
 def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datetime) -> dict:
     """`kpis`, `summary` (mode "template_fallback"), `hourly`, `no_shows`, `recommendations` and `warnings`.
-    The period is cut at the current minute: later minutes are not observed yet, and a period
-    with no elapsed minute is `no_data`."""
+    The period is cut at the current minute: later minutes are not observed yet. Only the company's
+    opening minutes count; a period without any is `closed`."""
     space = db.get(Space, space_id)
     if space is None:
         raise DomainError(404, "SPACE_NOT_FOUND")
     if any(t.second or t.microsecond for t in (frm, to)) or frm >= to:
         raise DomainError(400, "INVALID_PERIOD")
-    to = max(frm, min(to, now.replace(second=0, microsecond=0)))
-
-    total = (to - frm) // MINUTE
+    # UTC: subtracting two datetimes with the same ZoneInfo ignores a DST change between them.
+    frm = frm.astimezone(timezone.utc)
+    to = max(frm, min(to, now.replace(second=0, microsecond=0)).astimezone(timezone.utc))
 
     def span(a: datetime, b: datetime) -> set[int]:
         """Indexes of the period's minutes that [a, b[ touches."""
         a, b = max(a, frm), min(b, to)
         return set(range((a - frm) // MINUTE, math.ceil((b - frm) / MINUTE))) if a < b else set()
 
+    hours = settings.get(db, space.organization)
+    is_open, day = set(), frm.astimezone(PARIS).date()
+    while (midnight := datetime(day.year, day.month, day.day, tzinfo=PARIS)) < to:
+        if str(day.isoweekday()) in hours.open_days:  # wall-clock hours, so DST days keep them; close_hour may be 24
+            is_open |= span(midnight + timedelta(hours=hours.open_hour), midnight + timedelta(hours=hours.close_hour))
+        day += timedelta(days=1)
+    total = len(is_open)
+
     def union(intervals) -> set[int]:
-        return set().union(*(span(a, b) for a, b in intervals))
+        return set().union(*(span(a, b) for a, b in intervals)) & is_open
 
     observations = db.scalars(select(Observation).where(
         Observation.space_id == space.id, Observation.observed_at >= frm, Observation.observed_at < to,
@@ -65,13 +73,13 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
     seen = defaultdict(set)
     for o in observations:
         seen[(o.observed_at - frm) // MINUTE].add(o.presence)
-    occupied = {i for i, values in seen.items() if Presence.PRESENT in values}
-    observed = occupied | {i for i, values in seen.items() if values == {Presence.ABSENT}}
+    occupied = {i for i, values in seen.items() if Presence.PRESENT in values} & is_open
+    observed = occupied | {i for i, values in seen.items() if values == {Presence.ABSENT}} & is_open
 
     reservations = db.scalars(select(Reservation).where(
         Reservation.space_id == space.id, Reservation.status != ReservationStatus.CANCELLED,
         Reservation.start_at < to, Reservation.end_at > frm,
-    ).order_by(Reservation.start_at)).all() if total else []
+    ).order_by(Reservation.start_at)).all() if to > frm else []
     episodes = defaultdict(list)
     for e in db.scalars(select(AbsenceEpisode).where(AbsenceEpisode.reservation_id.in_([r.id for r in reservations]))):
         episodes[e.reservation_id].append(e)
@@ -81,7 +89,7 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
 
     # K-05 population: reservations starting in the period. A no-show is a no_show episode that released;
     # a presence in the first D minutes is evaluated too; anything else is not evaluated.
-    delay = timedelta(minutes=settings.get(db, space.organization).absence_delay_min)
+    delay = timedelta(minutes=hours.absence_delay_min)
     population = [r for r in reservations if frm <= r.start_at < to]
     no_show_list = [r for r in population if any(
         e.kind == EpisodeKind.NO_SHOW and e.outcome == EpisodeOutcome.RELEASED for e in episodes[r.id])]
@@ -105,7 +113,7 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
         "no_show_count": len(no_shows), "evaluated_count": evaluated, "not_evaluated_count": len(population) - evaluated,
         "no_show_pct": _rate(len(no_shows), evaluated),
         "released_min": len(released), "releases_succeeded": succeeded, "releases_failed": failed,
-        "coverage_pct": _rate(len(observed), total),
+        "coverage_pct": _rate(len(observed), total), "reserved_empty_min": len((observed - occupied) & effective),
     }
     # One item per clock hour the period touches (UTC and Paris hours share their boundaries). The sums
     # are reserved_initial_min and occupied_reserved_min.
@@ -114,7 +122,7 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
     used_by_hour = Counter((i + lead) // 60 for i in occupied & effective)
     hourly = [
         {"start_at": iso(frm + timedelta(minutes=60 * h - lead)), "reserved_min": reserved_by_hour[h], "used_min": used_by_hour[h]}
-        for h in range(math.ceil((lead + total) / 60) if total else 0)
+        for h in range(math.ceil((lead + (to - frm) // MINUTE) / 60) if to > frm else 0)
     ]
     sources = {o.source.value for o in observations}
     revision = hashlib.sha256(json.dumps([kpis, no_shows]).encode()).hexdigest()[:12]
@@ -123,7 +131,7 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
         "schema_version": "1.0", "room_id": str(space.id), "period": {"from": iso(frm), "to": iso(to)},
         "generated_at": iso(now), "as_of": iso(now), "data_revision": revision, "rules_version": RULES_VERSION,
         "source_mode": (sources.pop() if len(sources) == 1 else "mixed") if sources else None,
-        "status": "no_data" if not observed else "ok" if len(observed) == total else "partial",
+        "status": "closed" if not total else "no_data" if not observed else "ok" if len(observed) == total else "partial",
         "kpis": kpis,
         "summary": {
             "status": "ready", "mode": "template_fallback", "text": " ".join(text for _, text in facts),
