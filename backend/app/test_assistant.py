@@ -1,4 +1,5 @@
 import copy
+from uuid import uuid4
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -329,3 +330,41 @@ def test_purge_and_author(db, fm, frozen_clock, monkeypatch):
         with pytest.raises(DomainError) as e:
             call()
         assert (e.value.status, e.value.code) == (404, "CONVERSATION_NOT_FOUND")
+
+
+# --- routes -----------------------------------------------------------------------------------------------------
+
+FM_GROUP = ["facility-managers"]
+
+
+def test_routes_are_for_facility_managers(client):
+    assert client.post("/api/v1/ai/ask", json={"question": "hi"}).status_code == 403
+    assert client.get("/api/v1/ai/conversations").status_code == 403
+    assert client.get(f"/api/v1/ai/conversations/{uuid4()}").status_code == 403
+
+
+@pytest.mark.parametrize("question", ["", "x" * 501])
+def test_ask_rejects_bad_question(client, claims, question):
+    claims["groups"] = FM_GROUP
+    assert client.post("/api/v1/ai/ask", json={"question": question}).status_code == 422
+
+
+def test_ask_then_read_back(client, claims, monkeypatch):
+    claims["groups"] = FM_GROUP
+    fake_model(monkeypatch, text("Rien à signaler."))
+    r = client.post("/api/v1/ai/ask", json={"question": "Et les salles ?"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["answer"] == "Rien à signaler." and body["sources"] == [] and body["remaining"] >= 0
+    listed = client.get("/api/v1/ai/conversations").json()
+    assert [(c["id"], c["first_question"], c["turns"]) for c in listed] == [
+        (body["conversation_id"], "Et les salles ?", 1)]
+    detail = client.get(f"/api/v1/ai/conversations/{body['conversation_id']}").json()
+    assert [t["question"] for t in detail["turns"]] == ["Et les salles ?"]
+
+
+def test_conversations_filtered_by_author(client, claims, db, frozen_clock):
+    claims["groups"] = FM_GROUP
+    theirs = seed(db, make_user(db, "other", is_fm=True), 1, frozen_clock.now)
+    assert client.get("/api/v1/ai/conversations").json() == []
+    assert client.get(f"/api/v1/ai/conversations/{theirs.id}").status_code == 404
