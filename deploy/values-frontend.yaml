@@ -16,6 +16,8 @@ service:
 
 secrets:
   enabled: true
+  # Read from Vault project-iot/optispace/<prod|staging>/secrets, derived by the chart from cnp.*
+  # (set by the platform); secrets.vaultPath is ignored.
 
 # The backend release creates app-registry; the frontend only references it below.
 registrySecret:
