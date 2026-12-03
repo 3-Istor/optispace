@@ -1,6 +1,6 @@
 // npm test: Europe/Paris <-> UTC conversions and 5-minute slots.
 import assert from 'node:assert/strict'
-import { busySpans, ceilTime, fmtDelta, fmtDuration, fmtTime, freeRanges, freeUntil, fromParis, nextFree, nextSlot, pickStart, presenceSpans, toParis } from './time.js'
+import { busySpans, ceilTime, fmtDelta, fmtDuration, fmtPeriod, fmtTime, freeRanges, freeUntil, fromParis, nextFree, nextSlot, pickStart, presenceSpans, toParis } from './time.js'
 
 assert.equal(fromParis('2026-11-03', '14:10').toISOString(), '2026-11-03T13:10:00.000Z') // winter, UTC+1
 assert.equal(fromParis('2026-07-01', '14:10').toISOString(), '2026-07-01T12:10:00.000Z') // summer, UTC+2
@@ -14,6 +14,10 @@ assert.equal(nextSlot(new Date('2026-11-03T13:10:01Z')).toISOString(), '2026-11-
 assert.deepEqual([45, 60, 65, 90].map(fmtDuration), ['45 min', '1 h', '1 h 05', '1 h 30'])
 assert.deepEqual([190, -120, 0].map((d) => fmtDelta(d)), ['▲ +3 h 10', '▼ −2 h', ''])
 assert.equal(fmtDelta(-4, (v) => `${v} pts`), '▼ −4 pts')
+// Assistant source periods: exclusive end, Paris days (23:00Z is Paris midnight in winter), cut at now.
+assert.equal(fmtPeriod({ from: '2026-10-31T23:00:00Z', to: '2026-11-30T23:00:00Z' }), 'du 1er au 30 nov.')
+assert.equal(fmtPeriod({ from: '2026-10-27T23:00:00Z', to: '2026-11-03T14:20:00Z' }), 'du 28 oct. au 3 nov.')
+assert.equal(fmtPeriod({ from: '2026-12-02T23:00:00Z', to: '2026-12-03T23:00:00Z' }), 'du 3 déc.')
 const at = (s, presence) => ({ observed_at: `2026-11-03T10:00:${String(s).padStart(2, '0')}Z`, presence })
 const t0 = Date.parse('2026-11-03T10:00:00Z')
 // Unsorted input; an absent sample cuts the span; the last sample lasts 30 s.

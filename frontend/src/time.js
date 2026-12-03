@@ -5,11 +5,13 @@ const SLOT_MS = 5 * 60 * 1000
 const hm = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })
 const longDay = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' })
 const shortDay = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' })
+const dayMonth = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, day: 'numeric', month: 'short' })
 const parts = new Intl.DateTimeFormat('en-CA', {
   timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
 })
 
 export const fmtTime = (iso) => hm.format(new Date(iso)) // "14:10"
+export const fmtDayMonth = (iso) => dayMonth.format(new Date(iso)).replace(/^1 /, '1er ') // "1er nov.", "28 nov."
 export const fmtLongDay = (iso) => longDay.format(new Date(iso)).replace(/^./, (c) => c.toUpperCase()) // "Mardi 3 novembre"
 
 // "1 h", "1 h 30", "45 min"
@@ -17,6 +19,15 @@ export function fmtDuration(min) {
   const h = Math.floor(min / 60)
   const m = min % 60
   return h ? `${h} h${m ? ` ${String(m).padStart(2, '0')}` : ''}` : `${m} min`
+}
+
+// Paris days of a [from, to[ period: "du 3 déc.", "du 1er au 30 nov.", "du 28 oct. au 3 nov.".
+export function fmtPeriod({ from, to }) {
+  const last = new Date(Date.parse(to) - 1)
+  const [a, b] = [fmtDayMonth(from), fmtDayMonth(last)]
+  if (a === b) return `du ${a}`
+  const sameMonth = toParis(new Date(from)).date.slice(0, 7) === toParis(last).date.slice(0, 7)
+  return `du ${sameMonth ? a.split(' ')[0] : a} au ${b}`
 }
 
 // Gap to a previous value: "▲ +3 h 10", "▼ −4 pts" (fmt formats the magnitude); "" when nothing changed.
