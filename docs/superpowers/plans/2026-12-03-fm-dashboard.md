@@ -116,4 +116,4 @@
 
 ### Task 5: Fin de la livraison 1
 
-- [ ] `make check` (sortie complète dans le rapport), PR `IOT-<n>: FM dashboard by space and opening hours` vers `main`, CI verte. La doc iot-doc est mise à jour à la fin de la session (plan assistant, tâche 7).
+- [ ] `make check` (sortie complète dans le rapport), PR `IOT-101: FM dashboard by space and opening hours` vers `main`, CI verte. La doc iot-doc est mise à jour à la fin de la session (plan assistant, tâche 7).
