@@ -1,13 +1,22 @@
+import copy
 import json
+import logging
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
+import anthropic
+import httpx
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.errors import DomainError
 from app.models import AppUser, AssistantConversation, AssistantTurn
 from app.models.enums import Presence, SpaceType
+from app.services import ai, assistant
 from app.services import assistant_tools as tools
 from app.test_company import measure
-from app.testkit import at, book, make_space
+from app.testkit import at, book, make_space, make_user
 
 ROOM = SpaceType.MEETING_ROOM
 DAY = {"from_date": "2026-11-02", "to_date": "2026-11-02"}
@@ -96,3 +105,187 @@ def test_tool_period_limit(db, frozen_clock):
     assert tools.run(db, "demo-a", "company_insights", long, frozen_clock.now) == {"error": "INVALID_PERIOD"}
     assert tools.run(db, "demo-a", "space_insights", {"space_id": str(space.id), **long},
                      frozen_clock.now) == {"error": "INVALID_PERIOD"}
+
+
+# --- agent loop -------------------------------------------------------------------------------------------------
+
+def fake_model(monkeypatch, *replies):
+    """Replaces ai.client(); each messages.create pops the next reply (raised if an exception). Returns the calls."""
+    calls, queue = [], list(replies)
+
+    def create(**kw):
+        calls.append(copy.deepcopy(kw))
+        reply = queue.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(ai, "client", lambda: SimpleNamespace(messages=SimpleNamespace(create=create)))
+    return calls
+
+
+def text(s, stop="end_turn"):
+    return SimpleNamespace(stop_reason=stop, content=[SimpleNamespace(type="text", text=s)])
+
+
+def uses(*blocks):
+    return SimpleNamespace(stop_reason="tool_use", content=[
+        SimpleNamespace(type="tool_use", id=f"t{i}", name=name, input=args) for i, (name, args) in enumerate(blocks)])
+
+
+def tool(name, **args):
+    return uses((name, args))
+
+
+@pytest.fixture
+def fm(db):
+    return make_user(db, "fm1", is_fm=True)
+
+
+def seed(db, user, turns, when):
+    conversation = AssistantConversation(organization=user.organization, user_id=user.id, created_at=when)
+    db.add(conversation)
+    db.flush()
+    db.add_all(AssistantTurn(conversation_id=conversation.id, position=i + 1, question=f"q{i}", answer="a",
+                             sources=[], created_at=when) for i in range(turns))
+    db.commit()
+    return conversation
+
+
+def test_ask_uses_tool_then_answers(db, fm, frozen_clock, monkeypatch):
+    make_space(db, "Salle A", ROOM, 6, device=False)
+    make_space(db, "Salle B", ROOM, 6, device=False)
+    calls = fake_model(monkeypatch, tool("company_insights", **DAY), text("Les salles sont peu utilisées."))
+
+    out = assistant.ask(db, fm, None, "Comment sont utilisées les salles ?")
+
+    period = tools.run(db, "demo-a", "company_insights", DAY, frozen_clock.now)["period"]
+    assert out["answer"] == "Les salles sont peu utilisées."
+    assert out["sources"] == [{"tool": "company_insights", "period": period, "spaces": 2}]
+    assert out["remaining"] == 4
+    first = calls[0]
+    assert (first["model"], first["max_tokens"], first["tools"]) == ("claude-haiku-5-5", 1024, tools.TOOLS)
+    assert "lundi 2026-11-02" in first["system"] and "9 h à 18 h" in first["system"]
+    result = calls[1]["messages"][-1]["content"][0]
+    assert result["type"] == "tool_result" and result["tool_use_id"] == "t0" and '"rows"' in result["content"]
+    turn = db.scalars(select(AssistantTurn)).one()
+    assert (turn.conversation_id, turn.position, turn.answer) == (out["conversation_id"], 1, out["answer"])
+
+
+def test_ask_org_injected(db, fm, frozen_clock, monkeypatch):
+    seen = []
+    monkeypatch.setattr(tools, "run", lambda db, org, name, args, now: seen.append((org, args)) or {"spaces": []})
+    fake_model(monkeypatch, tool("list_spaces", organization="demo-b"), text("Aucune salle."))
+
+    assistant.ask(db, fm, None, "Quelles salles ?")
+
+    assert seen == [("demo-a", {"organization": "demo-b"})]
+
+
+def test_ask_tool_cap(db, fm, frozen_clock, monkeypatch):
+    calls = fake_model(monkeypatch, *[tool("list_spaces")] * assistant.MAX_TOOL_CALLS, text("Voici."))
+
+    out = assistant.ask(db, fm, None, "Quelles salles ?")
+
+    assert len(calls) == 7 and out["answer"] == "Voici."
+    assert calls[6]["tool_choice"] == {"type": "none"} and calls[6]["tools"] == tools.TOOLS
+    assert "tool_choice" not in calls[5]
+
+
+def test_ask_parallel_tools(db, fm, frozen_clock, monkeypatch):
+    calls = fake_model(monkeypatch, *[tool("list_spaces")] * 5, uses(("list_spaces", {}), ("list_spaces", {})),
+                       text("Voici."))
+
+    assistant.ask(db, fm, None, "Quelles salles ?")
+
+    results = calls[6]["messages"][-1]["content"]
+    assert [r["tool_use_id"] for r in results] == ["t0", "t1"]
+    assert json.loads(results[1]["content"]) == {"error": "TOOL_LIMIT_REACHED"}  # a 7th call is not run
+    assert calls[6]["tool_choice"] == {"type": "none"}
+
+
+def test_ask_conversation_full(db, fm, frozen_clock, monkeypatch):
+    fake_model(monkeypatch, *[text("Oui.")] * 5)
+    conversation_id = assistant.ask(db, fm, None, "Q1")["conversation_id"]
+    remaining = [assistant.ask(db, fm, conversation_id, f"Q{i}")["remaining"] for i in range(2, 6)]
+
+    with pytest.raises(DomainError) as e:
+        assistant.ask(db, fm, conversation_id, "Q6")
+
+    assert remaining == [3, 2, 1, 0]
+    assert (e.value.status, e.value.code) == (409, "CONVERSATION_FULL")
+
+
+def test_ask_daily_limit(db, fm, frozen_clock, monkeypatch):
+    colleague = make_user(db, "fm2", is_fm=True)
+    seed(db, colleague, 5, frozen_clock.now)
+    for _ in range(2):
+        seed(db, fm, 5, frozen_clock.now - timedelta(hours=1))
+    seed(db, fm, 4, frozen_clock.now)
+    seed(db, fm, 1, datetime(2026, 11, 1, 23, 30, tzinfo=timezone.utc))  # 00:30 in Paris: today
+    seed(db, make_user(db, "fm3", organization="demo-b"), 5, frozen_clock.now)  # other company
+    fake_model(monkeypatch, text("Oui."))
+
+    with pytest.raises(DomainError) as e:
+        assistant.ask(db, fm, None, "Q")
+    frozen_clock.now = at("00:05", day=3)
+
+    assert (e.value.status, e.value.code) == (429, "ASSISTANT_LIMIT_REACHED")
+    assert assistant.ask(db, fm, None, "Q")["answer"] == "Oui."
+
+
+def test_ask_failure_not_saved(db, fm, frozen_clock, monkeypatch):
+    response = httpx.Response(429, request=httpx.Request("POST", "http://gw"))
+    fake_model(monkeypatch, anthropic.RateLimitError("spent", response=response, body=None),
+               tool("list_spaces"), text("Coupé", stop="max_tokens"))
+
+    with pytest.raises(DomainError) as budget:
+        assistant.ask(db, fm, None, "Q")
+    with pytest.raises(DomainError) as cut:
+        assistant.ask(db, fm, None, "Q")
+
+    assert (budget.value.status, budget.value.code) == (429, "AI_BUDGET_SPENT")
+    assert (cut.value.status, cut.value.code) == (502, "AI_FAILED")
+    assert db.scalar(select(func.count(AssistantTurn.id))) == 0
+    assert db.scalar(select(func.count(AssistantConversation.id))) == 0
+
+
+def test_ask_history_text_only(db, fm, frozen_clock, monkeypatch):
+    calls = fake_model(monkeypatch, tool("list_spaces"), text("A1"), text("A2"))
+    conversation_id = assistant.ask(db, fm, None, "Q1")["conversation_id"]
+
+    out = assistant.ask(db, fm, conversation_id, "Q2")
+
+    assert calls[2]["messages"] == [{"role": "user", "content": "Q1"}, {"role": "assistant", "content": "A1"},
+                                    {"role": "user", "content": "Q2"}]
+    assert out["remaining"] == 3
+    thread = assistant.conversation(db, fm, conversation_id)
+    assert [(t["question"], t["answer"]) for t in thread["turns"]] == [("Q1", "A1"), ("Q2", "A2")]
+    assert thread["remaining"] == 3
+
+
+def test_ask_logs_counts_only(db, fm, frozen_clock, monkeypatch, caplog):
+    make_space(db, "Salle A", ROOM, 6, device=False)
+    fake_model(monkeypatch, tool("list_spaces"), text("Salle A : 6 places, 4242,5 minutes."))
+
+    with caplog.at_level(logging.INFO, logger="app.services.assistant"):
+        assistant.ask(db, fm, None, "Combien de places secretes ?")
+
+    assert "assistant tools=1 numbers_unverified=1" in caplog.text
+    assert "secretes" not in caplog.text and "Salle A" not in caplog.text
+
+
+def test_purge_and_author(db, fm, frozen_clock, monkeypatch):
+    old_id = seed(db, fm, 2, frozen_clock.now - timedelta(days=91)).id
+    other_id = seed(db, make_user(db, "fm2", is_fm=True), 1, frozen_clock.now).id
+    fake_model(monkeypatch, text("Oui."))
+
+    new_id = assistant.ask(db, fm, None, "Nouvelle")["conversation_id"]
+
+    assert db.get(AssistantConversation, old_id) is None
+    assert db.scalar(select(func.count(AssistantTurn.id)).where(AssistantTurn.conversation_id == old_id)) == 0
+    assert [(c["id"], c["question"], c["turns"]) for c in assistant.conversations(db, fm)] == [(new_id, "Nouvelle", 1)]
+    for call in (lambda: assistant.conversation(db, fm, other_id), lambda: assistant.ask(db, fm, other_id, "Q")):
+        with pytest.raises(DomainError) as e:
+            call()
+        assert (e.value.status, e.value.code) == (404, "CONVERSATION_NOT_FOUND")

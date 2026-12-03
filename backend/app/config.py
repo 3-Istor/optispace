@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr = SecretStr("")
     claude_search_model: str = "claude-haiku-5-5"
     claude_vision_model: str = "claude-sonnet-5-5"
+    claude_assistant_model: str = "claude-haiku-5-5"
 
     model_config = SettingsConfigDict(env_file=("../.env", ".env"), env_file_encoding="utf-8")
 

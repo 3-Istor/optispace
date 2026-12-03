@@ -1,5 +1,6 @@
 import logging
 import unicodedata
+from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from typing import TypeVar
 
@@ -54,14 +55,11 @@ def client() -> anthropic.Anthropic:
     raise DomainError(503, "AI_UNAVAILABLE")
 
 
-def ask(model: str, content: list[dict], out: type[T]) -> T:
-    """The single Claude call. Never logs the token, the key or the prompt."""
-    messages = client().messages
+@contextmanager
+def gateway_errors():
+    """SDK errors of a Claude call as our codes. Never logs the token, the key or the prompt."""
     try:
-        reply = messages.parse(
-            model=model, max_tokens=4096, messages=[{"role": "user", "content": content}],
-            output_config={"effort": "low"}, output_format=out,
-        )
+        yield
     # The gateway answers 429 once the app's daily budget is spent, 403 when AI access is off.
     except anthropic.RateLimitError as exc:
         raise DomainError(429, "AI_BUDGET_SPENT") from exc
@@ -72,6 +70,16 @@ def ask(model: str, content: list[dict], out: type[T]) -> T:
     except (anthropic.APIError, ValidationError) as exc:
         log.warning("AI call failed: %s", type(exc).__name__)
         raise DomainError(502, "AI_FAILED") from exc
+
+
+def ask(model: str, content: list[dict], out: type[T]) -> T:
+    """The single structured Claude call."""
+    messages = client().messages
+    with gateway_errors():
+        reply = messages.parse(
+            model=model, max_tokens=4096, messages=[{"role": "user", "content": content}],
+            output_config={"effort": "low"}, output_format=out,
+        )
     if reply.stop_reason != "end_turn" or reply.parsed_output is None:
         log.warning("AI call unusable: stop_reason=%s", reply.stop_reason)
         raise DomainError(502, "AI_FAILED")
