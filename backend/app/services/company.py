@@ -41,9 +41,9 @@ def reliable(k: dict) -> bool:
 
 
 def duration(minutes: int) -> str:
-    """"41 h 20", "24 h"."""
+    """"41 h 20", "24 h", "37 min", like the frontend's fmtDuration."""
     h, m = divmod(minutes, 60)
-    return f"{h} h {m:02d}" if m else f"{h} h"
+    return f"{m} min" if not h else f"{h} h {m:02d}" if m else f"{h} h"
 
 
 def compute(db: Session, organization: str, frm: datetime, to: datetime, now: datetime, *, max_days: int = 31) -> dict:

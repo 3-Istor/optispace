@@ -131,6 +131,8 @@ button.hl.cmp{width:100%;border:0;border-top:1px solid #EEF1F5;background:none;f
 .hl.cmp.head{padding-block:8px;font-size:12px;color:#5B6676}
 .cmp .r{text-align:right}
 .cmp-n{display:flex;align-items:center;gap:8px;font-weight:500;overflow-wrap:anywhere}
+.cmp-n small{font-size:11px;font-weight:400;color:#8A94A3}
+.cmp .hot{color:#B4232A;font-weight:600}
 .cmp .chev{color:#8A94A3;transition:transform var(--t2) var(--e-out)}
 .cmp[aria-expanded="true"] .chev{transform:rotate(180deg)}
 .bar{display:flex;height:10px;border-radius:5px;background:#EEF1F5;overflow:hidden}

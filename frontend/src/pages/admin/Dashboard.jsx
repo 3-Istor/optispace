@@ -23,6 +23,7 @@ const DURATIONS = [
   ['reserved_empty_min', 'Réservé sans personne', '#E8A3A3', false],
   ['released_min', 'Libéré pour les autres', '#7CCB9C', true],
 ]
+const SHORT_TYPES = { meeting_room: 'Salle', individual_booth: 'Bulle' }
 const DAYS = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.']
 const TODO = ['new', 'offline', 'sealed']
 const GREY = '#8A94A3'
@@ -63,9 +64,9 @@ function Delta({ d, good, fmt }) {
 
 // Share of reserved time that was occupied: green from 60 %, orange from 45 %, red below; uncoloured on weak measures.
 function Share({ v, reliable }) {
-  if (v == null) return <span className="muted">—</span>
+  if (v == null) return <span className="muted">—<span className="sr-only"> aucune réservation</span></span>
   const tone = !reliable ? '' : v >= 60 ? 'good' : v >= 45 ? 'warn' : 'bad'
-  return <span className={`tag ${tone}`} title={reliable ? undefined : 'Mesures insuffisantes pour conclure'}>{pct(v)}</span>
+  return <span className={`tag ${tone}`} title={reliable ? undefined : 'Mesures insuffisantes pour conclure'}>{pct(v)}<span className="sr-only"> du temps réservé occupé</span></span>
 }
 
 const Swatch = ({ color, children }) => (
@@ -176,6 +177,7 @@ export function Dashboard() {
   const live = usePolling(loadLive, 5000)
   const [period, setPeriod] = useState('7d')
   const [company, setCompany] = useState({})
+  const [tries, setTries] = useState(0)
   const [hours, setHours] = useState(null)
   const [open, setOpen] = useState(null)
 
@@ -185,9 +187,9 @@ export function Dashboard() {
   useEffect(() => {
     let alive = true
     api.get(`/insights/company?${bounds(PERIODS[period][1])}`)
-      .then((data) => alive && setCompany({ period, data }), (error) => alive && setCompany({ period, error }))
+      .then((data) => alive && setCompany({ key: `${period}|${tries}`, data }), (error) => alive && setCompany({ key: `${period}|${tries}`, error }))
     return () => { alive = false }
-  }, [period])
+  }, [period, tries])
 
   const header = (
     <PageHeader title="Tableau de bord">
@@ -204,8 +206,9 @@ export function Dashboard() {
   }
 
   const { spaces, devices } = live.data
-  const ins = company.period === period ? company.data : null
-  const failed = company.period === period ? company.error : null
+  const current = company.key === `${period}|${tries}`
+  const ins = current ? company.data : null
+  const failed = current ? company.error : null
   const figures = ins && !['closed', 'no_data'].includes(ins.status)
   const t = ins?.totals
   const before = ins?.previous_totals
@@ -215,7 +218,8 @@ export function Dashboard() {
   const dotOf = (id) => (equipped.has(id) ? (SPACE_STATES[liveById[id]?.space_state] ?? SPACE_STATES.unknown)[1] : GREY)
   const active = spaces.filter((sp) => sp.is_active !== false)
   const floors = [...new Set(active.map((sp) => sp.floor))].sort((a, b) => a - b)
-  const q = ins && new URLSearchParams({ from: ins.period.from, to: ins.period.to })
+  // A string, so the open sheet's effect does not refetch on every live poll.
+  const q = ins && String(new URLSearchParams({ from: ins.period.from, to: ins.period.to }))
 
   return (
     <>
@@ -254,7 +258,7 @@ export function Dashboard() {
         <div className="cols-2">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {!ins ? (
-              failed ? <EmptyState title="Indicateurs indisponibles">{errorText(failed)}</EmptyState>
+              failed ? <EmptyState title="Indicateurs indisponibles" actions={<button type="button" className="link" style={{ fontSize: 13 }} onClick={() => setTries((n) => n + 1)}>Réessayer</button>}>{errorText(failed)}</EmptyState>
                 : <section className="card" style={{ padding: '0 18px' }}><Loader label="Calcul des indicateurs de l’entreprise" /></section>
             ) : ins.status === 'closed' ? (
               <EmptyState title="Jour non ouvré">Aucune heure ouvrée sur cette période : les indicateurs reprennent au prochain jour ouvré.</EmptyState>
@@ -285,9 +289,11 @@ export function Dashboard() {
                     <Fragment key={sp.id}>
                       <button type="button" className="hl cmp row" aria-expanded={open === sp.id} aria-controls={open === sp.id ? `sheet-${sp.id}` : undefined}
                         onClick={() => setOpen(open === sp.id ? null : sp.id)}>
-                        <span className="cmp-n"><LiveDot color={dotOf(sp.id)} quiet={dotOf(sp.id) === GREY} />{sp.name}</span>
+                        <span className="cmp-n"><LiveDot color={dotOf(sp.id)} quiet={dotOf(sp.id) === GREY} />{sp.name}<small>{SHORT_TYPES[sp.type]}</small></span>
                         <Bar k={sp.kpis} />
-                        <span className="r num wide-only">{sp.kpis.no_show_count}</span>
+                        <span className={`r num wide-only${sp.kpis.no_show_count >= 3 ? ' hot' : ''}`}>
+                          {sp.kpis.no_show_count}<span className="sr-only"> réservation{sp.kpis.no_show_count > 1 ? 's' : ''} sans personne</span>
+                        </span>
                         <span className="r"><Share v={sp.kpis.used_pct} reliable={sp.reliable} /></span>
                         <Icon d="M6 9l6 6 6-6" size={14} className="chev" />
                       </button>

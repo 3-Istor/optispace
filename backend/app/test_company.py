@@ -46,6 +46,10 @@ def rooms(db):
     return a, b, c
 
 
+def test_company_duration():
+    assert [company.duration(m) for m in (37, 60, 2480)] == ["37 min", "1 h", "41 h 20"]
+
+
 def test_company_isolation(client, db, fm):
     mine = make_space(db, "Salle A", ROOM, 6, device=False)
     make_space(db, "Salle B", ROOM, 6, device=False, organization="demo-b")
