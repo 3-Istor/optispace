@@ -122,8 +122,9 @@ calculable et déterministe.
   une ligne par salle, phrases de synthèse, recommandations. La fiche salle réutilise
   `GET /spaces/{id}/insights` existant.
 - Raphaël filtre `SpaceType.MEETING_ROOM` : retirer le filtre, ajouter le type ; ses règles ne comparent
-  que des espaces de même type. Son `report_schedule` / `_report_metrics` est repris, alimenté par les
-  heures ouvrées de `org_settings` au lieu de constantes.
+  que des espaces de même type. Heures ouvrées : un masque de minutes dans `insights.compute`, alimenté
+  par `org_settings`, plutôt que son `_report_metrics` (même résultat, moins de code) ; de son calcul on
+  reprend le décalage calendaire de la période précédente, `reliable()` et les seuils `RULES`.
 - Bornes : 31 jours pour le tableau de bord, 93 jours pour les outils de l'assistant, au plus 50 salles.
 - Le calcul entreprise n'est pas relancé toutes les 60 s ; seul « En ce moment » l'est.
 
