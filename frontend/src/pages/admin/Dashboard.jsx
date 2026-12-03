@@ -184,14 +184,17 @@ const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`
 // Source pills of an answer, duplicates merged: "Chiffres du 1er au 30 nov.", "5 espaces".
 const pills = (sources) => [...new Set(sources.flatMap((s) => [s.period && `Chiffres ${fmtPeriod(s.period)}`, plural(s.spaces, 'espace')]).filter(Boolean))]
 
-// Question panel. `conv` is null for a new conversation; the parent remounts it (key) on a conversation change,
-// which aborts a question still waiting.
-function Ask({ conv, setConv }) {
+// Question panel. `conv` is null for a new conversation. `fresh(c)` swaps the conversation and remounts the panel,
+// which aborts a question still waiting; answers only call setConv, so the live region survives them.
+function Ask({ conv, setConv, fresh }) {
   const [text, setText] = useState('')
   const [pending, setPending] = useState(null)
   const [error, setError] = useState(null)
+  const [said, setSaid] = useState('')
   const abort = useRef(null)
   const thread = useRef(null)
+  const panel = useRef(null)
+  const input = useRef(null)
   const turns = conv?.turns ?? []
   const remaining = conv?.remaining ?? MAX_TURNS
   const closed = remaining === 0 || error?.code === 'CONVERSATION_NOT_FOUND'
@@ -209,9 +212,10 @@ function Ask({ conv, setConv }) {
     setError(null)
     setText('')
     try {
-      // The backend runs up to seven model calls of at most 60 s each, usually far less.
-      const r = await api.post('/ai/ask', { conversation_id: conv?.id, question }, false, { signal: abort.current.signal, timeout: 90000 })
+      // nginx's 60 s proxy_read_timeout is the ceiling: give up just before it answers 504.
+      const r = await api.post('/ai/ask', { conversation_id: conv?.id, question }, false, { signal: abort.current.signal, timeout: 55000 })
       setConv({ id: r.conversation_id, remaining: r.remaining, turns: [...turns, { question, answer: r.answer, sources: r.sources }] })
+      setSaid(r.answer)
     } catch (e) {
       setText(question)
       if (e.code !== 'CANCELLED') setError(e)
@@ -219,18 +223,22 @@ function Ask({ conv, setConv }) {
       if (e.code === 'CONVERSATION_FULL' && conv) api.get(`/ai/conversations/${conv.id}`).then(setConv, () => {})
     } finally {
       setPending(null)
+      // Back to the field, unless the user moved focus elsewhere on the page meanwhile.
+      const at = document.activeElement
+      if (!at || at === document.body || panel.current?.contains(at)) input.current?.focus()
     }
   }
 
   return (
-    <section className="card ask" aria-labelledby="ask-h">
+    <section className="card ask" aria-labelledby="ask-h" ref={panel}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 10px' }}>
         <h2 id="ask-h" style={{ fontSize: 15 }}>Poser une question</h2>
         <span className="muted" style={{ fontSize: 12 }}>Assistant IA, sur les chiffres de votre entreprise</span>
-        {conv && !closed && <button type="button" className="link" style={{ marginLeft: 'auto' }} onClick={() => setConv(null)}>Nouvelle conversation</button>}
+        {conv && !closed && <button type="button" className="link tap" style={{ marginLeft: 'auto' }} onClick={() => fresh(null)}>Nouvelle conversation</button>}
       </div>
+      <p className="sr-only" aria-live="polite">{said}</p>
       {(turns.length > 0 || pending) && (
-        <div className="thread" ref={thread} aria-live="polite">
+        <div className="thread" ref={thread}>
           {turns.map((t, i) => (
             <Fragment key={i}>
               <p className="ask-q">{t.question}</p>
@@ -252,14 +260,15 @@ function Ask({ conv, setConv }) {
       )}
       {error && <p className="ask-err" role="alert">{assistantErrorText(error)}</p>}
       {closed ? (
-        <Button variant="p" onClick={() => setConv(null)} style={{ alignSelf: 'flex-start' }}>Nouvelle conversation</Button>
+        <Button variant="p" onClick={() => fresh(null)} style={{ alignSelf: 'flex-start' }}>Nouvelle conversation</Button>
       ) : <>
         <form className="ask-f" onSubmit={(e) => { e.preventDefault(); send(text) }}>
-          <input className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={500} disabled={!!pending}
+          {/* readOnly, not disabled, so focus stays in the field while waiting */}
+          <input ref={input} className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={500} readOnly={!!pending}
             placeholder="Ex. : quel espace est le moins utilisé ?" aria-label="Votre question" />
           <Button variant="p" type="submit" disabled={!!pending || !text.trim()}>Envoyer</Button>
         </form>
-        {!pending && (
+        {!pending && !turns.length && (
           <div className="sugs" aria-label="Exemples de questions">
             {SUGGESTIONS.map((s) => <button key={s} type="button" className="chip" onClick={() => send(s)}>{s}</button>)}
           </div>
@@ -295,7 +304,10 @@ function Conversations({ onOpen }) {
               </div>
               {list.map((c) => (
                 <button key={c.id} type="button" className="hl conv row" onClick={() => open(c.id)}>
-                  <span style={{ overflowWrap: 'anywhere' }}>{c.first_question}</span>
+                  <span style={{ overflowWrap: 'anywhere' }}>
+                    {c.first_question}
+                    <small className="conv-n">{when(c.created_at)} · {c.turns} / {MAX_TURNS}</small>
+                  </span>
                   <span className="num wide-only">{when(c.created_at)}</span>
                   <span className="r num wide-only">{c.turns} / {MAX_TURNS}<span className="sr-only"> questions</span></span>
                   <Icon d="M5 12h14M13 6l6 6-6 6" size={14} style={{ color: GREY }} />
@@ -319,9 +331,14 @@ export function Dashboard() {
   const [open, setOpen] = useState(null)
   const [tab, setTab] = useState('ov')
   const [conv, setConv] = useState(null)
+  const [askKey, setAskKey] = useState(0)
 
-  const reopen = (c) => {
+  const fresh = (c) => {
     setConv(c)
+    setAskKey((k) => k + 1)
+  }
+  const reopen = (c) => {
+    fresh(c)
     setTab('ov')
     requestAnimationFrame(() => document.getElementById('ask-h')?.scrollIntoView({ block: 'nearest' }))
   }
@@ -411,7 +428,7 @@ export function Dashboard() {
         <div className="cols-2">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {!ins ? (
-              failed ? <EmptyState title="Indicateurs indisponibles" actions={<button type="button" className="link" style={{ fontSize: 13 }} onClick={() => setTries((n) => n + 1)}>Réessayer</button>}>{errorText(failed)}</EmptyState>
+              failed ? <EmptyState title="Indicateurs indisponibles" actions={<button type="button" className="link tap" style={{ fontSize: 13 }} onClick={() => setTries((n) => n + 1)}>Réessayer</button>}>{errorText(failed)}</EmptyState>
                 : <section className="card" style={{ padding: '0 18px' }}><Loader label="Calcul des indicateurs de l’entreprise" /></section>
             ) : ins.status === 'closed' ? (
               <EmptyState title="Jour non ouvré">Aucune heure ouvrée sur cette période : les indicateurs reprennent au prochain jour ouvré.</EmptyState>
@@ -465,7 +482,7 @@ export function Dashboard() {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <Ask key={conv?.id ?? 'new'} conv={conv} setConv={setConv} />
+            <Ask key={askKey} conv={conv} setConv={setConv} fresh={fresh} />
             <section className="card" aria-labelledby="now-h" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 8 }}>
               <h2 id="now-h" style={{ fontSize: 15 }}>En ce moment</h2>
               {floors.map((floor) => (

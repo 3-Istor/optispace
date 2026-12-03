@@ -43,6 +43,9 @@ export const errorText = (error) => ERRORS[error?.code] ?? 'Une erreur est surve
 const ASSISTANT_ERRORS = {
   AI_FAILED: 'L’assistant IA n’a pas pu répondre. Reformulez la question ou réessayez dans un instant.',
   AI_BUDGET_SPENT: 'L’assistant IA a atteint sa limite du jour. Réessayez demain.',
+  // The backend usually still saves the turn: asking again would spend a second question.
+  TIMEOUT: 'La réponse peut encore arriver : regardez l’onglet Conversations avant de reposer la question.',
+  HTTP_504: 'La réponse peut encore arriver : regardez l’onglet Conversations avant de reposer la question.',
 }
 export const assistantErrorText = (error) => ASSISTANT_ERRORS[error?.code] ?? errorText(error)
 
