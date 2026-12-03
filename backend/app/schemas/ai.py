@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 SpaceKind = Literal["meeting_room", "individual_booth"]
 
@@ -41,12 +41,13 @@ class Draft(BaseModel):
 
 class AskIn(BaseModel):
     conversation_id: UUID | None = None
-    question: str = Field(min_length=1, max_length=500)
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
 class Source(BaseModel):
-    model_config = ConfigDict(extra="allow")  # shape depends on the tool
     tool: str
+    period: Any = None  # absent for list_spaces
+    spaces: int
 
 
 class AskOut(BaseModel):

@@ -1,9 +1,9 @@
 import copy
-from uuid import uuid4
 import json
 import logging
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from uuid import uuid4
 
 import anthropic
 import httpx
@@ -343,7 +343,7 @@ def test_routes_are_for_facility_managers(client):
     assert client.get(f"/api/v1/ai/conversations/{uuid4()}").status_code == 403
 
 
-@pytest.mark.parametrize("question", ["", "x" * 501])
+@pytest.mark.parametrize("question", ["", "   ", "x" * 501])
 def test_ask_rejects_bad_question(client, claims, question):
     claims["groups"] = FM_GROUP
     assert client.post("/api/v1/ai/ask", json={"question": question}).status_code == 422
@@ -368,3 +368,14 @@ def test_conversations_filtered_by_author(client, claims, db, frozen_clock):
     theirs = seed(db, make_user(db, "other", is_fm=True), 1, frozen_clock.now)
     assert client.get("/api/v1/ai/conversations").json() == []
     assert client.get(f"/api/v1/ai/conversations/{theirs.id}").status_code == 404
+
+
+def test_sources_through_routes(client, claims, db, frozen_clock, monkeypatch):
+    claims["groups"] = FM_GROUP
+    make_space(db, "Salle A", ROOM, 6, device=False)
+    fake_model(monkeypatch, tool("company_insights", **DAY), text("Peu utilisées."))
+    body = client.post("/api/v1/ai/ask", json={"question": "  Et les salles ?  "}).json()
+    [source] = body["sources"]
+    assert source["tool"] == "company_insights" and source["spaces"] == 1 and source["period"]
+    detail = client.get(f"/api/v1/ai/conversations/{body['conversation_id']}").json()
+    assert detail["turns"][0]["sources"] == [source] and detail["turns"][0]["question"] == "Et les salles ?"
