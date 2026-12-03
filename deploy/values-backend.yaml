@@ -19,6 +19,8 @@ app_name: "optispace"
 
 secrets:
   enabled: true
+  # Read from Vault project-iot/optispace/<prod|staging>/secrets, derived by the chart from cnp.*
+  # (set by the platform); secrets.vaultPath is ignored.
   # Names only: the CMP lists the missing ones with a link to Vault.
   keys:
     - ANTHROPIC_API_KEY
