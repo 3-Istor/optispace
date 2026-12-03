@@ -20,8 +20,10 @@ def read_settings(user: AppUser = Depends(require_fm), db: Session = Depends(get
 def update_settings(body: SettingsPatch, user: AppUser = Depends(require_fm), db: Session = Depends(get_db)):
     changes = body.model_dump(exclude_none=True)
     merged = SettingsOut.model_validate(settings.get(db, user.organization)).model_copy(update=changes)
+    durations = [v for k, v in merged.model_dump().items() if k.endswith("_min")]
     if (
-        min(merged.model_dump().values()) < 1
+        min(durations) < 1
+        or merged.open_hour >= merged.close_hour
         or merged.booth_min_min > merged.booth_max_min
         or merged.meeting_min_min > merged.meeting_max_min
     ):
