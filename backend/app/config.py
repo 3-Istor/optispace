@@ -26,7 +26,13 @@ class Settings(BaseSettings):
     vapid_private_key: str = ""
     vapid_subject: str = "mailto:support@3istor.com"
 
-    # Empty = AI helpers answer 503 AI_UNAVAILABLE. Local demo only: `make ai-key` writes it to .env.
+    # Set by the platform with `ai: enabled: true` (values-backend.yaml) once the app has AI access in the CMP.
+    cnp_ai_gateway_url: str = ""
+    cnp_ai_token_url: str = ""
+    cnp_ai_client_id: str = ""
+    cnp_ai_client_secret: SecretStr = SecretStr("")
+    # Local dev only (`make ai-key`): the platform refuses a provider key in the app's namespace.
+    # Neither set = AI helpers answer 503 AI_UNAVAILABLE.
     anthropic_api_key: SecretStr = SecretStr("")
     claude_search_model: str = "claude-haiku-5-5"
     claude_vision_model: str = "claude-sonnet-5-5"

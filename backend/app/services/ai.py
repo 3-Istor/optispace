@@ -1,15 +1,16 @@
 import logging
 import unicodedata
-from datetime import date, time
+from datetime import date, datetime, time, timedelta
 from typing import TypeVar
 
 import anthropic
+import httpx
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import clock
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.errors import DomainError
 from app.models import Space
 from app.schemas.ai import Draft, SearchCriteria, SearchOut
@@ -20,20 +21,53 @@ T = TypeVar("T", bound=BaseModel)
 DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 
 
-def ask(model: str, content: list[dict], out: type[T], fallback: bool = False) -> T:
-    """The single Anthropic call. Never logs the key or the prompt."""
-    key = get_settings().anthropic_api_key.get_secret_value()
-    if not key:
-        raise DomainError(503, "AI_UNAVAILABLE")
-    client = anthropic.Anthropic(api_key=key, max_retries=1, timeout=60)
-    # Server-side fallback exists only on the beta endpoint.
-    extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if fallback else {}
-    messages = client.beta.messages if fallback else client.messages
+_token: tuple[str, datetime | None] = ("", None)
+
+
+def gateway_token(s: Settings) -> str:
+    """client_credentials token for the CNP AI gateway, kept until a minute before it expires."""
+    global _token
+    value, expires = _token
+    if expires and clock.now() < expires:
+        return value
+    try:
+        r = httpx.post(s.cnp_ai_token_url, timeout=10, data={
+            "grant_type": "client_credentials", "client_id": s.cnp_ai_client_id,
+            "client_secret": s.cnp_ai_client_secret.get_secret_value(),
+        })
+        r.raise_for_status()
+        body = r.json()
+        _token = (body["access_token"], clock.now() + timedelta(seconds=body["expires_in"] - 60))
+    except (httpx.HTTPError, KeyError, ValueError) as exc:
+        log.warning("AI gateway token failed: %s", type(exc).__name__)
+        raise DomainError(502, "AI_FAILED") from exc
+    return _token[0]
+
+
+def client() -> anthropic.Anthropic:
+    """The platform's AI gateway when the app has AI access (it holds the only key), else a local key."""
+    s = get_settings()
+    if s.cnp_ai_gateway_url:
+        return anthropic.Anthropic(base_url=s.cnp_ai_gateway_url, auth_token=gateway_token(s), max_retries=1, timeout=60)
+    if key := s.anthropic_api_key.get_secret_value():
+        return anthropic.Anthropic(api_key=key, max_retries=1, timeout=60)
+    raise DomainError(503, "AI_UNAVAILABLE")
+
+
+def ask(model: str, content: list[dict], out: type[T]) -> T:
+    """The single Claude call. Never logs the token, the key or the prompt."""
+    messages = client().messages
     try:
         reply = messages.parse(
             model=model, max_tokens=4096, messages=[{"role": "user", "content": content}],
-            output_config={"effort": "low"}, output_format=out, **extra,
+            output_config={"effort": "low"}, output_format=out,
         )
+    # The gateway answers 429 once the app's daily budget is spent, 403 when AI access is off.
+    except anthropic.RateLimitError as exc:
+        raise DomainError(429, "AI_BUDGET_SPENT") from exc
+    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
+        log.warning("AI call refused: %s", type(exc).__name__)
+        raise DomainError(503, "AI_UNAVAILABLE") from exc
     # parse() validates the JSON itself: a truncated or invalid reply raises ValidationError.
     except (anthropic.APIError, ValidationError) as exc:
         log.warning("AI call failed: %s", type(exc).__name__)
@@ -104,5 +138,5 @@ def space_draft(image: str, known: list[str]) -> Draft:
         {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image}},
         {"type": "text", "text": prompt},
     ]
-    draft = ask(get_settings().claude_vision_model, content, Draft, fallback=True)
+    draft = ask(get_settings().claude_vision_model, content, Draft)
     return draft.model_copy(update={"capacity": min(max(draft.capacity, 1), 50)})

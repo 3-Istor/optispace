@@ -21,9 +21,11 @@ secrets:
   enabled: true
   # Read from Vault project-iot/optispace/<prod|staging>/secrets, derived by the chart from cnp.*
   # (set by the platform); secrets.vaultPath is ignored.
-  # Names only: the CMP lists the missing ones with a link to Vault.
-  keys:
-    - ANTHROPIC_API_KEY
+
+# Claude through the platform's AI gateway: injects CNP_AI_* (app/config.py). No provider key in the
+# app's namespace: a Kyverno policy blocks it. Models and daily budget are set on the CMP's AI page.
+ai:
+  enabled: true
 
 imagePullSecrets:
   - name: app-registry
