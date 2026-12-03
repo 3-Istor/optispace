@@ -16,8 +16,6 @@ service:
 
 secrets:
   enabled: true
-  vaultPath: "project-iot/optispace"
-  vaultRole: "iot-optispace-role"
 
 # The backend release creates app-registry; the frontend only references it below.
 registrySecret:

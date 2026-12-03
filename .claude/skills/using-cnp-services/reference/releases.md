@@ -20,7 +20,7 @@ When staging is turned on for the app in the CMP:
 
 - Each version lands first on `https://<app>-<project>-staging.3istor.com`. It
   runs in the namespace `<namespace>-stg`, with its own database, SSO client
-  and secrets (`<app>/staging` in Vault).
+  and secrets (`<app>/staging/secrets` in Vault).
 - The CMP then promotes it to prod in this order: smoke check, the app's
   verification suites, soak time, and an admin's approval when the project's
   policy requires one. It commits the prod image to `deploy/env/prod/`.
