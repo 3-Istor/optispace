@@ -38,6 +38,15 @@ def _s(n: int) -> str:
     return "s" if n > 1 else ""
 
 
+def opening(hours, frm: datetime, to: datetime):
+    """[open, close[ of each open day from frm's Paris day until to, not clipped to the period."""
+    day = frm.astimezone(PARIS).date()
+    while (midnight := datetime(day.year, day.month, day.day, tzinfo=PARIS)) < to:
+        if str(day.isoweekday()) in hours.open_days:  # wall-clock hours, so DST days keep them; close_hour may be 24
+            yield midnight + timedelta(hours=hours.open_hour), midnight + timedelta(hours=hours.close_hour)
+        day += timedelta(days=1)
+
+
 def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datetime) -> dict:
     """`kpis`, `summary` (mode "template_fallback"), `hourly`, `no_shows`, `recommendations` and `warnings`.
     Only the company's opening minutes count: a requested period without any is `closed`. The period
@@ -56,11 +65,7 @@ def compute(db: Session, space_id: UUID, frm: datetime, to: datetime, now: datet
         return set(range((a - frm) // MINUTE, math.ceil((b - frm) / MINUTE))) if a < b else set()
 
     hours = settings.get(db, space.organization)
-    is_open, day = set(), frm.astimezone(PARIS).date()
-    while (midnight := datetime(day.year, day.month, day.day, tzinfo=PARIS)) < to:
-        if str(day.isoweekday()) in hours.open_days:  # wall-clock hours, so DST days keep them; close_hour may be 24
-            is_open |= span(midnight + timedelta(hours=hours.open_hour), midnight + timedelta(hours=hours.close_hour))
-        day += timedelta(days=1)
+    is_open = set().union(*(span(a, b) for a, b in opening(hours, frm, to)))
     closed = not is_open
     to = max(frm, min(to, now.replace(second=0, microsecond=0)).astimezone(timezone.utc))
     is_open = {i for i in is_open if i < (to - frm) // MINUTE}
