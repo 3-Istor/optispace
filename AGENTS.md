@@ -18,7 +18,7 @@ A CNP app made from the FastAPI + React template: a FastAPI backend, a React
 - Run locally: `docker compose up --build`. Frontend at http://localhost:3001,
   API docs at http://localhost:8081/api/docs. SQLite by default; add
   `--profile postgres` and `DB_TYPE=postgres` in `.env` for PostgreSQL.
-- AI demo key: `make ai-key` (hidden prompt, writes `ANTHROPIC_API_KEY` to the git-ignored `.env`; restart the backend to load it)
+- AI key, local dev only: `make ai-key` (hidden prompt, writes `ANTHROPIC_API_KEY` to the git-ignored `.env`; restart the backend to load it). On the platform the backend calls Claude through the AI gateway (`ai: enabled: true`); a provider key in Vault blocks the release (Kyverno).
 - New migration: `make migration name="add email_verified"` (needs Docker)
 
 ## How the platform runs this app

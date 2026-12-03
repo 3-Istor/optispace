@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import anthropic
+import httpx
 import pytest
 
 from app.errors import DomainError
@@ -123,3 +125,46 @@ def test_invalid_model_json_is_a_502(client, monkeypatch):
     monkeypatch.setattr("app.services.ai.anthropic.Anthropic", lambda **kw: SimpleNamespace(messages=Messages()))
     r = client.post("/api/v1/ai/search", json={"text": "une salle"})
     assert (r.status_code, r.json()) == (502, {"detail": "AI_FAILED"})
+
+
+GATEWAY = {"CNP_AI_GATEWAY_URL": "http://gw:8080", "CNP_AI_TOKEN_URL": "http://kc/token",
+           "CNP_AI_CLIENT_ID": "app-iot-optispace", "CNP_AI_CLIENT_SECRET": "s"}
+
+
+def fake_gateway(monkeypatch, parse):
+    """Token endpoint and SDK client stubs; returns the token POSTs and the client kwargs."""
+    posts, made = [], []
+    monkeypatch.setattr("app.services.ai._token", ("", None))
+    monkeypatch.setattr("app.services.ai.httpx.post", lambda url, **kw: posts.append(kw["data"]) or SimpleNamespace(
+        raise_for_status=lambda: None, json=lambda: {"access_token": f"t{len(posts)}", "expires_in": 300}))
+    monkeypatch.setattr("app.services.ai.anthropic.Anthropic",
+                        lambda **kw: made.append(kw) or SimpleNamespace(messages=SimpleNamespace(parse=parse)))
+    return posts, made
+
+
+def test_gateway_is_called_with_a_cached_token(client, settings_env, frozen_clock, monkeypatch):
+    settings_env(ANTHROPIC_API_KEY="", **GATEWAY)
+    reply = SimpleNamespace(stop_reason="end_turn", parsed_output=criteria())
+    posts, made = fake_gateway(monkeypatch, lambda **kw: reply)
+    for _ in range(2):
+        assert client.post("/api/v1/ai/search", json={"text": "une salle"}).status_code == 200
+    assert posts == [{"grant_type": "client_credentials", "client_id": "app-iot-optispace", "client_secret": "s"}]
+    assert made[-1]["base_url"] == "http://gw:8080" and made[-1]["auth_token"] == "t1" and "api_key" not in made[-1]
+    frozen_clock.now = frozen_clock.now.replace(minute=5)  # past expires_in - 60 s
+    client.post("/api/v1/ai/search", json={"text": "une salle"})
+    assert len(posts) == 2 and made[-1]["auth_token"] == "t2"
+
+
+@pytest.mark.parametrize("error, status, code", [
+    ("RateLimitError", 429, "AI_BUDGET_SPENT"), ("PermissionDeniedError", 503, "AI_UNAVAILABLE"),
+])
+def test_gateway_refusals_have_their_own_codes(client, settings_env, monkeypatch, error, status, code):
+    settings_env(**GATEWAY)
+    response = httpx.Response(429 if status == 429 else 403, request=httpx.Request("POST", "http://gw:8080"))
+
+    def parse(**kw):
+        raise getattr(anthropic, error)("refused", response=response, body=None)
+
+    fake_gateway(monkeypatch, parse)
+    r = client.post("/api/v1/ai/search", json={"text": "une salle"})
+    assert (r.status_code, r.json()) == (status, {"detail": code})

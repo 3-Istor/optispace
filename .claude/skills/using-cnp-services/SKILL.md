@@ -48,6 +48,9 @@ code does with it, and where it is switched on or off.
   `secrets.keys` in `values-backend.yaml`; the CMP Secrets panel lists the
   missing ones, for prod only. Never ask for the value in the conversation,
   and never write it to a file or a commit.
+- Never store an AI provider key (`sk-ant-…`): Kyverno rejects it, the
+  VaultSecret stays unhealthy and the release waits. Claude goes through the
+  platform's AI gateway (`ai: enabled: true`, plugin skill `cnp-ai`).
 - Name keys in UPPER_SNAKE_CASE, then declare a field in `Settings`:
   `stripe_key: str = ""` reads `STRIPE_KEY`. The keys `username`, `password`
   (database) and `client-secret` (SSO) are the platform's own; leave them alone.

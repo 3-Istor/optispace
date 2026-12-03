@@ -24,6 +24,7 @@ const ERRORS = {
   CALENDAR_UNREADABLE: 'Ce lien ne renvoie pas un agenda lisible (.ics).',
   AI_UNAVAILABLE: 'L’assistant IA n’est pas configuré sur ce serveur.',
   AI_FAILED: 'L’assistant IA n’a pas pu répondre. Réessayez ou remplissez les critères.',
+  AI_BUDGET_SPENT: 'L’assistant IA a atteint sa limite du jour. Remplissez les critères, ou réessayez demain.',
   // api.js gives this code to a 422 whose detail is FastAPI's list of field errors.
   HTTP_422: 'Données invalides.',
   NETWORK: 'Pas de connexion. Réessayez dans quelques instants.',
