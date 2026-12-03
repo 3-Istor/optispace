@@ -1,6 +1,6 @@
 // npm test: Europe/Paris <-> UTC conversions and 5-minute slots.
 import assert from 'node:assert/strict'
-import { busySpans, ceilTime, fmtDuration, fmtTime, freeRanges, freeUntil, fromParis, nextFree, nextSlot, pickStart, presenceSpans, toParis } from './time.js'
+import { busySpans, ceilTime, fmtDelta, fmtDuration, fmtTime, freeRanges, freeUntil, fromParis, nextFree, nextSlot, pickStart, presenceSpans, toParis } from './time.js'
 
 assert.equal(fromParis('2026-11-03', '14:10').toISOString(), '2026-11-03T13:10:00.000Z') // winter, UTC+1
 assert.equal(fromParis('2026-07-01', '14:10').toISOString(), '2026-07-01T12:10:00.000Z') // summer, UTC+2
@@ -12,6 +12,8 @@ assert.equal(ceilTime('23:58'), '23:55')
 assert.equal(nextSlot(new Date('2026-11-03T13:10:00Z')).toISOString(), '2026-11-03T13:10:00.000Z')
 assert.equal(nextSlot(new Date('2026-11-03T13:10:01Z')).toISOString(), '2026-11-03T13:15:00.000Z')
 assert.deepEqual([45, 60, 65, 90].map(fmtDuration), ['45 min', '1 h', '1 h 05', '1 h 30'])
+assert.deepEqual([190, -120, 0].map((d) => fmtDelta(d)), ['▲ +3 h 10', '▼ −2 h', ''])
+assert.equal(fmtDelta(-4, (v) => `${v} pts`), '▼ −4 pts')
 const at = (s, presence) => ({ observed_at: `2026-11-03T10:00:${String(s).padStart(2, '0')}Z`, presence })
 const t0 = Date.parse('2026-11-03T10:00:00Z')
 // Unsorted input; an absent sample cuts the span; the last sample lasts 30 s.
