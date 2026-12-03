@@ -40,13 +40,19 @@ def test_tool_list_spaces(db, frozen_clock):
 def test_tool_company_slim(db, frozen_clock):
     for i in range(20):  # booked 4 h, used 1 h: the rules fire
         space = make_space(db, f"Salle numéro {i:02d}", ROOM, 6, device=False)
-        book(db, space, at("09:00"), at("13:00"))
+        book(db, space, at("09:00"), at("12:00" if i == 0 else "13:00"))  # the first: 1 h used of 3 h
         measure(db, space, Presence.PRESENT, at("09:00"), at("10:00"))
         measure(db, space, Presence.ABSENT, at("10:00"), at("18:00"))
     frozen_clock.now = at("18:01")
 
     out = tools.run(db, "demo-a", "company_insights", DAY, frozen_clock.now)
+    month = tools.run(db, "demo-a", "company_insights", {"from_date": "2026-10-04", "to_date": "2026-11-02"},
+                      frozen_clock.now)
 
+    row = dict(zip(out["spaces"]["columns"], out["spaces"]["rows"][0]))
+    assert row["used_pct"] == 33.3
+    assert all(round(v, 1) == v for r in out["spaces"]["rows"] for v in r if isinstance(v, float))
+    assert len(json.dumps(month)) < 8000
     assert len(out["spaces"]["rows"]) == 20 and len(out["spaces"]["rows"][0]) == len(out["spaces"]["columns"])
     assert len(out["recommendations"]) == 8 and all("space_id" not in r for r in out["recommendations"])
     text = json.dumps(out)

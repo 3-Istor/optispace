@@ -22,6 +22,8 @@ def _round(value):
     """Floats to 1 decimal, recursively."""
     if isinstance(value, float):
         return round(value, 1)
+    if isinstance(value, list):
+        return [_round(v) for v in value]
     if isinstance(value, dict):
         return {k: _round(v) for k, v in value.items()}
     return value
