@@ -1,6 +1,7 @@
 """Company-wide insights for the FM dashboard: one row per active space, totals, the previous period,
 French summary sentences and deterministic recommendations (no AI)."""
 from datetime import datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -60,6 +61,15 @@ def compute(db: Session, organization: str, frm: datetime, to: datetime, now: da
         """Same Paris wall-clock time `days` calendar days earlier (DST-safe)."""
         return (t.astimezone(PARIS) - timedelta(days=days)).astimezone(timezone.utc)
 
+    def is_open(a: datetime, b: datetime) -> bool:
+        return any(max(o, a) < min(c, b) for o, c in insights.opening(hours, a, b))
+
+    hours = settings.get(db, organization)
+    for _ in range(7):  # a short window on closed days goes back to the last open one (Monday -> Friday)
+        if is_open(back(frm), back(to)):
+            break
+        days += 1
+
     rows = []
     for space in spaces:
         kpis = _kpis(insights.compute(db, space.id, frm, to, now)["kpis"])
@@ -69,10 +79,10 @@ def compute(db: Session, organization: str, frm: datetime, to: datetime, now: da
                      "floor": space.floor, "equipment": space.equipment, "kpis": kpis, "previous": previous,
                      "reliable": reliable(kpis)})
     totals, previous_totals = _total([r["kpis"] for r in rows]), _total([r["previous"] for r in rows])
-    hours, end = settings.get(db, organization), min(to, now)
+    end = min(to, now)
     open_days = sum(max(a, frm) < min(b, end) for a, b in insights.opening(hours, frm, end))
     observed = totals["observed_min"]
-    if not any(max(a, frm) < min(b, to) for a, b in insights.opening(hours, frm, to)):
+    if not is_open(frm, to):
         status = "closed"
     else:
         status = "no_data" if not observed else "ok" if observed == totals["period_min"] else "partial"
@@ -94,8 +104,9 @@ def _summary(rows: list[dict], t: dict, before: dict, status: str) -> list[str]:
         out.append(f"{duration(t['occupied_reserved_min'])} occupées avec réservation, "
                    f"soit {_pct(t['occupied_reserved_min'], t['reserved_initial_min'])} % du temps réservé.")
         if before["used_pct"] is not None:
-            d = round(t["used_pct"] - before["used_pct"])
-            out.append(f"{abs(d)} point{_s(abs(d))} de {'plus' if d > 0 else 'moins'} que la période précédente." if d
+            diff = t["used_pct"] - before["used_pct"]
+            d = int(Decimal(abs(diff)).quantize(Decimal(1), ROUND_HALF_UP))
+            out.append(f"{d} point{_s(d)} de {'plus' if diff > 0 else 'moins'} que la période précédente." if d
                        else "Part stable par rapport à la période précédente.")
     for key, label in (("reserved_empty_min", "réservées sans personne"), ("occupied_unreserved_min", "occupées sans réservation")):
         if t[key]:
@@ -113,15 +124,20 @@ def _recommendations(rows: list[dict], open_days: int) -> list[dict]:
     def add(row, kind, level, volume, text):
         found.append((LEVELS.index(level), -volume, {"space_id": row["id"], "kind": kind, "level": level, "text": text}))
 
+    blind = [r for r in rows if r["kpis"]["period_min"] and not r["reliable"]]
+    if len(blind) >= 3:  # one company line instead of a wall of identical warnings
+        add({"id": None}, "COVERAGE", "warn", sum(r["kpis"]["unknown_min"] for r in blind),
+            f"{len(blind)} espaces : mesures insuffisantes pour conclure sur cette période.")
     for r in rows:
         k, name = r["kpis"], r["name"]
         if not k["period_min"]:
             continue
         if not r["reliable"]:
-            add(r, "COVERAGE", "warn", k["unknown_min"],
-                f"{name} : mesures sur {_pct(k['observed_min'], k['period_min'])} % des heures ouvrées, vérifier le capteur."
-                if k["coverage_pct"] < RULES["coverage_pct"]
-                else f"{name} : {duration(k['observed_min'])} mesurées seulement, période trop courte pour conclure.")
+            if len(blind) < 3:
+                add(r, "COVERAGE", "warn", k["unknown_min"],
+                    f"{name} : mesures sur {_pct(k['observed_min'], k['period_min'])} % des heures ouvrées, vérifier le capteur."
+                    if k["coverage_pct"] < RULES["coverage_pct"]
+                    else f"{name} : {duration(k['observed_min'])} mesurées seulement, période trop courte pour conclure.")
             continue
         occupied, alone = _occupied(k), k["occupied_unreserved_min"]
         if alone >= RULES["unreserved_min"] and 100 * alone >= RULES["unreserved_pct"] * occupied:

@@ -92,16 +92,43 @@ def test_company_previous_period(db, fm):
     assert result["spaces"][0]["previous"]["period_min"] == 5 * 540
 
 
-def test_company_summary_gap(db):
+@pytest.mark.parametrize("used_until, gap", [
+    ("10:41", "1 point de plus que la période précédente."),  # +0.5 point, half up
+    ("10:45", "3 points de plus que la période précédente."),  # +2.5 points, half up
+    ("10:39", "1 point de moins que la période précédente."),
+])
+def test_company_summary_gap(db, used_until, gap):
     space = make_space(db, "Salle A", ROOM, 6, device=False)
-    for day, used_until in ((2, "11:00"), (3, "13:00")):  # Monday half used, Tuesday fully
-        book(db, space, at("09:00", day), at("13:00", day))
-        measure(db, space, Presence.PRESENT, at("09:00", day), at(used_until, day))
+    for day, until in ((2, "10:40"), (3, used_until)):  # 200 min booked; Monday 100 used
+        book(db, space, at("09:00", day), at("12:20", day))
+        measure(db, space, Presence.PRESENT, at("09:00", day), at(until, day))
 
     summary = company.compute(db, "demo-a", at("09:00", 3), at("18:00", 3), at("18:01", 3))["summary"]
 
-    assert summary[1:3] == ["4 h occupées avec réservation, soit 100 % du temps réservé.",
-                            "50 points de plus que la période précédente."]
+    assert summary[2] == gap
+
+
+def test_company_previous_open_day(db):
+    make_space(db, "Salle A", ROOM, 6, device=False)
+
+    result = company.compute(db, "demo-a", at("00:00", 2), at("00:00", 3), at("12:00", 2))  # Monday
+
+    assert result["previous_period"] == {"from": iso(datetime(2026, 10, 30, tzinfo=PARIS)),
+                                         "to": iso(datetime(2026, 10, 31, tzinfo=PARIS))}  # Friday
+    assert result["previous_totals"]["period_min"] == 180  # Friday cut at 12:00 like Monday
+
+
+def test_company_coverage_grouped(db):
+    for n in "AB":
+        make_space(db, f"Salle {n}", ROOM, 6, device=False)
+
+    def coverage():
+        recs = company.compute(db, "demo-a", at("09:00"), at("18:00"), at("18:01"))["recommendations"]
+        return [(r["space_id"] is None, r["kind"], r["level"], r["text"]) for r in recs]
+
+    assert [c[:3] for c in coverage()] == [(False, "COVERAGE", "warn")] * 2
+    make_space(db, "Salle C", ROOM, 6, device=False)
+    assert coverage() == [(True, "COVERAGE", "warn", "3 espaces : mesures insuffisantes pour conclure sur cette période.")]
 
 
 def test_company_empty(client, db, fm):
