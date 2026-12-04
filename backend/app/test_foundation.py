@@ -23,6 +23,9 @@ SETTINGS_DEFAULTS = {
     "booth_max_min": 60,
     "meeting_min_min": 30,
     "meeting_max_min": 180,
+    "open_hour": 9,
+    "close_hour": 18,
+    "open_days": "12345",
 }
 
 

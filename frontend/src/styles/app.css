@@ -110,7 +110,6 @@ dialog.modal.wk{width:min(680px,calc(100% - 24px))}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
 .kpi{padding:16px 16px 14px;display:flex;flex-direction:column;gap:8px}
 .kpi b{font:500 26px/1 'Sora',sans-serif;letter-spacing:-.03em}
-.kpi b.txt{font-size:18px;line-height:26px;letter-spacing:-.02em}
 .chart,.chart-x{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
 .chart{position:relative;align-items:end;flex:1;min-height:150px;padding-top:18px;box-sizing:border-box;border-block:1px solid #EEF1F5;border-bottom-color:#E4E8EE}
 .chart-top{position:absolute;top:2px;left:0;font-size:11px;color:#8A94A3}
@@ -125,6 +124,44 @@ dialog.modal.wk{width:min(680px,calc(100% - 24px))}
 .tile.free{background:#E6F4EC;border-color:#BFE3CD}
 .tile.wait{background:#FDF6EE;border-color:#F2D3B0}
 .tile.busy{background:#FCEFEF;border-color:#F2C9CB}
+/* Dashboard comparison: a row per space (stacked bar of the four durations, no-shows, share) that unfolds into
+   its sheet. .tag tints a gap or a share with the state colours; .ptabs are page tabs, not the phone tab bar. */
+.hl.cmp{grid-template-columns:minmax(0,1.1fr) minmax(0,1.6fr) 64px 76px 14px;gap:10px 18px;padding:12px 18px}
+button.hl.cmp{width:100%;border:0;border-top:1px solid #EEF1F5;background:none;font:inherit;color:inherit;text-align:left}
+.hl.cmp.head{padding-block:8px;font-size:12px;color:#5B6676}
+.cmp .r{text-align:right}
+.cmp-n{display:flex;align-items:center;gap:8px;font-weight:500;overflow-wrap:anywhere}
+.cmp-n small{font-size:11px;font-weight:400;color:#8A94A3}
+.cmp .hot{color:#B4232A;font-weight:600}
+.cmp .chev{color:#8A94A3;transition:transform var(--t2) var(--e-out)}
+.cmp[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.bar{display:flex;height:10px;border-radius:5px;background:#EEF1F5;overflow:hidden}
+.bar i{flex:none;height:100%;transition:width var(--t2) var(--e-out)}
+.sheet{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;padding:14px 18px 18px;border-top:1px solid #EEF1F5;animation:rise var(--t2) var(--e-out)}
+.sheet dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;align-content:start;font-size:13px}
+.sheet dt{color:#5B6676}
+.sheet dd{margin:0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 18px 14px;border-top:1px solid #EEF1F5}
+.tag{display:inline-block;padding:1px 6px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tag.good{background:#E6F4EC;color:#0F5E32}
+.tag.warn{background:#FDF6EE;color:#8A4A0E}
+.tag.bad{background:#FCEFEF;color:#B4232A}
+.syn .good{color:#0F5E32}
+.syn .bad{color:#B4232A}
+.recs{list-style:none;margin:0;padding:10px 0 0;border-top:1px solid #EEF1F5;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.5}
+.recs li::before{margin-right:6px}
+.recs li.bad::before{content:"▼" / "";color:#D63F45}
+.recs li.warn::before{content:"●" / "";color:#D9771F}
+.recs li.good::before{content:"▲" / "";color:#1A8F4E}
+.ptabs{display:flex;gap:4px;border-bottom:1px solid #E4E8EE}
+.ptab{border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;padding:10px 12px;font:inherit;font-weight:500;color:#5B6676;cursor:pointer}
+.ptab[aria-selected="true"]{color:#0E1726;border-bottom-color:#1E56D6}
+@media (max-width:640px){
+  .hl.cmp{grid-template-columns:minmax(0,1fr) 76px 14px;padding:10px 12px}
+  .cmp>.wide-only{display:none}
+  .sheet{grid-template-columns:minmax(0,1fr);padding:12px}
+  .legend{padding:10px 12px 12px}
+}
 
 /* Phone tab bar of the employee; hidden above 960px */
 .tabs,.only-narrow{display:none}
