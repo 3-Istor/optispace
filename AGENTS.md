@@ -161,6 +161,15 @@ the plugin `cnp@cnp-agent-kit`.
 
 ## Gotchas
 
+- Installation NFC : `/admin/install?device=esp32-…` (FM). Staff prepares a
+  device/company and its unique control token at `/install`. Only an explicitly
+  prepared, unassigned device may be attached by a FM to a newly created space;
+  reassignment remains staff-only. `POST /api/v1/device-control/poll` is a public
+  machine path authenticated by `X-Device-Token`, separate from telemetry.
+  Commands live in PostgreSQL, expire after 120 s, and succeed only on a device
+  report with the actual radar reread or the new connected SSID. Wi-Fi command
+  secrets require `DEVICE_COMMAND_KEY` (Fernet) in Vault; never log them.
+
 - Alembic autogenerate reads a renamed column as a drop plus an add. Rewrite it
   before it ships (see `.claude/rules/migrations.md`).
 - nginx resolves `BACKEND_HOST` itself and ignores DNS search domains. The

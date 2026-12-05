@@ -9,6 +9,7 @@ from app.database import check_database_connection, is_database_enabled
 from app.errors import DomainError, domain_error_handler
 from app.routers import ai, alerts, calendar, devices, insights, me, notifications, push, reservations, spaces, staff, telemetry
 from app.routers import settings as settings_routes
+from app.routers import installation
 
 
 
@@ -29,7 +30,7 @@ if settings.dev_fake_user and settings.oidc_issuer:
 app = FastAPI(title="OptiSpace API", docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
 app.add_exception_handler(DomainError, domain_error_handler)
 for module in (
-    me, calendar, settings_routes, spaces, reservations, alerts, notifications, push, devices, insights, telemetry, staff, ai,
+    me, calendar, settings_routes, spaces, reservations, alerts, notifications, push, devices, insights, telemetry, staff, ai, installation,
 ):
     app.include_router(module.router, prefix="/api/v1")
 

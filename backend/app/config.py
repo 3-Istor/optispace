@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     # Local dev only, JSON claims {"sub", "email", "name", "groups", "organization"}: skips token checks. Ignored when oidc_issuer is set.
     dev_fake_user: str = ""
     device_api_key: str = ""
+    # Fernet key from Vault; encrypts queued Wi-Fi credentials. Never derived from the telemetry key.
+    device_command_key: SecretStr = SecretStr("")
     # Off by default so prod refuses simulator data; dev, tests and staging turn it on.
     allow_simulated_telemetry: bool = False
     vapid_public_key: str = ""

@@ -184,6 +184,45 @@ backend/app/
 
 Règle pratique : les routes restent fines, les validations vivent dans les schémas Pydantic, et la logique métier doit sortir du router dès qu’elle devient non triviale.
 
+## Installation d’une salle par NFC (IOT-104)
+
+Le staff ouvre **Préparer un boîtier NFC** (`/install`), renseigne l’identifiant
+`esp32-` suivi de la MAC en majuscules et l’alias Keycloak de l’entreprise.
+Le jeton de contrôle est affiché une seule fois : le provisionner dans
+`CONTROL_TOKEN` du firmware par canal privé. Une nouvelle préparation révoque
+le jeton précédent. L’étiquette NFC contient seulement le domaine de l’app
+suivi de `/admin/install?device=<identifiant>`, jamais un mot de passe ni un jeton.
+
+Après SSO, seul un FM de l’entreprise préparée accède à cette page. Le formulaire
+salle et l’aide photo existants sont réutilisés. Créer une salle depuis ce parcours
+associe atomiquement le boîtier préparé ; il reste scellé jusqu’au descellement
+explicite dans Boîtiers. Toute réaffectation par le staff révoque le contrôle.
+
+Le premier Wi-Fi se configure à proximité : BOOT 3 s, réseau temporaire
+`OptiSpace-<six derniers caractères de la MAC>`, code privé propre à la carte,
+page locale `http://192.168.4.1`, puis retour au réseau normal et à OptiSpace.
+L’application HTTPS ne contacte pas directement cette page HTTP locale.
+
+Pour le changement distant de Wi-Fi, provisionner `DEVICE_COMMAND_KEY` dans
+Vault (clé Fernet aléatoire : 32 octets encodés en base64 URL-safe). Conserver
+la même clé sur tous les pods et à chaque redémarrage ; ne pas la remplacer
+tant que des commandes Wi-Fi attendent. Sans clé, les réglages radar restent
+utilisables. Aucun secret n’a été ajouté à Vault ni à un `.env` par l’agent.
+
+L’objet interroge `POST /api/v1/device-control/poll` toutes les 5 s avec son
+jeton `X-Device-Token`. Cette seule route supplémentaire contourne le SSO.
+Le contrat de télémétrie reste inchangé. Les commandes expirent après 120 s,
+une seule est active par objet, et un reboot invalide la commande en cours.
+Une portée n’est confirmée qu’après ACK et relecture exacte, sensibilités et
+délai conservés ; après une erreur, une nouvelle lecture est obligatoire.
+Les secrets Wi-Fi sont supprimés de la commande quand elle se termine.
+
+Le firmware correspondant est dans `Firmware_IOT`, branche locale
+`IOT-104-remote-installation`, avec `CONTROLE_DISTANT=1`, certificat `ROOT_CA`
+valide et URL HTTPS. Aucun flash ni déploiement automatique. Pour une recette
+logicielle, `simulator/control.py` simule le protocole sur localhost seulement
+(jeton de test dans `DEVICE_CONTROL_TOKEN`) ; aucun essai physique n’est prouvé.
+
 ## Documentation interactive
 
 Une fois le backend démarré, ouvrez :
