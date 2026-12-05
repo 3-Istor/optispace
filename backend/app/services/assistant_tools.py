@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.errors import DomainError
 from app.models import Space
 from app.services import booking, company, insights
+from app.services.insights import _rate
 from app.services.notifications import PARIS
 
 MAX_DAYS = 93
@@ -97,12 +98,13 @@ def _space_insights(db: Session, organization: str, args: dict, now: datetime) -
     frm, to = _period(args)
     space = booking.space_in(db, space_id, organization)
     body = insights.compute(db, space.id, frm, to, now)
+    kpis = body["kpis"]  # used_pct as company_insights and the dashboard compute it
     profile: dict[int, Counter] = {}
     for h in body["hourly"]:
         hour = datetime.fromisoformat(h["start_at"]).astimezone(PARIS).hour
         profile.setdefault(hour, Counter()).update({k: h[k] for k in ("reserved_min", "used_min", "occupied_min")})
     return {"space": {"id": str(space.id), "name": space.name}, "period": body["period"], "status": body["status"],
-            "kpis": _round(body["kpis"]),
+            "kpis": _round({**kpis, "used_pct": _rate(kpis["occupied_reserved_min"], kpis["reserved_initial_min"])}),
             "by_hour": [{"hour": h, **profile[h]} for h in sorted(profile) if any(profile[h].values())]}
 
 

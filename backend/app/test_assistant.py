@@ -79,6 +79,7 @@ def test_tool_space_profile(db, frozen_clock):
     out = tools.run(db, "demo-a", "space_insights", {"space_id": str(space.id), **DAY}, frozen_clock.now)
 
     assert [(h["hour"], h["occupied_min"]) for h in out["by_hour"]] == [(9, 60), (10, 60)]  # closed hours skipped
+    assert out["kpis"]["used_pct"] == 100.0
 
 
 def test_tool_space_other_org(db, frozen_clock):
@@ -125,12 +126,15 @@ def fake_model(monkeypatch, *replies):
     return calls
 
 
-def text(s, stop="end_turn"):
-    return SimpleNamespace(stop_reason=stop, content=[SimpleNamespace(type="text", text=s)])
+USAGE = SimpleNamespace(input_tokens=100, output_tokens=10)
 
 
-def uses(*blocks):
-    return SimpleNamespace(stop_reason="tool_use", content=[
+def text(s, stop="end_turn", usage=USAGE):
+    return SimpleNamespace(stop_reason=stop, usage=usage, content=[SimpleNamespace(type="text", text=s)])
+
+
+def uses(*blocks, usage=USAGE):
+    return SimpleNamespace(stop_reason="tool_use", usage=usage, content=[
         SimpleNamespace(type="tool_use", id=f"t{i}", name=name, input=args) for i, (name, args) in enumerate(blocks)])
 
 
@@ -196,6 +200,31 @@ def test_ask_tool_cap(db, fm, frozen_clock, monkeypatch):
     assert len(calls) == 7 and out["answer"] == "Voici."
     assert calls[6]["tool_choice"] == {"type": "none"} and calls[6]["tools"] == calls[0]["tools"]
     assert "tool_choice" not in calls[5]
+
+
+def test_ask_token_ceiling(db, fm, frozen_clock, monkeypatch):
+    big = SimpleNamespace(input_tokens=assistant.MAX_INPUT_TOKENS // 2 + 1, output_tokens=10)
+    calls = fake_model(monkeypatch, uses(("list_spaces", {}), usage=big), uses(("list_spaces", {}), usage=big),
+                       text("Voici."))
+
+    assert assistant.ask(db, fm, None, "Quelles salles ?")["answer"] == "Voici."
+
+    assert "tool_choice" not in calls[1] and calls[2]["tool_choice"] == {"type": "none"}
+
+
+def test_ask_deadline(db, fm, frozen_clock, monkeypatch):
+    elapsed = [0.0]
+    monkeypatch.setattr(assistant, "monotonic", lambda: elapsed[0])
+
+    def slow():
+        elapsed[0] += assistant.DEADLINE_S
+        return tool("list_spaces")
+
+    calls = fake_model(monkeypatch, tool("list_spaces"), slow, text("Voici."))
+
+    assert assistant.ask(db, fm, None, "Quelles salles ?")["answer"] == "Voici."
+
+    assert "tool_choice" not in calls[1] and calls[2]["tool_choice"] == {"type": "none"}
 
 
 def test_ask_parallel_tools(db, fm, frozen_clock, monkeypatch):
@@ -309,8 +338,8 @@ def test_ask_logs_counts_only(db, fm, frozen_clock, monkeypatch, caplog):
         assistant.ask(db, fm, conversation_id, "Et donc ?")
 
     # 6 from the tool, 18 and 02 from the system prompt; then 4242,5 from the history
-    assert "assistant tools=1 numbers_unverified=1" in caplog.text
-    assert "assistant tools=0 numbers_unverified=0" in caplog.text
+    assert "assistant tools=1 numbers_unverified=1 tokens_in=200 tokens_out=20" in caplog.text
+    assert "assistant tools=0 numbers_unverified=0 tokens_in=100 tokens_out=10" in caplog.text
     assert "secretes" not in caplog.text and "Salle A" not in caplog.text
 
 

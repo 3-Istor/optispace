@@ -11,7 +11,7 @@ export function RequestWait({ title = 'Demande en cours…', after = 'Le serveur
     return () => clearInterval(timer)
   }, [])
   return (
-    <div className="wait">
+    <div className="req-wait">
       <strong role="status">{title}</strong>
       <span className="muted">{seconds} s écoulées.{seconds >= 10 && ' La demande prend plus de temps que d’habitude.'}</span>
       <Button onClick={onCancel}>Arrêter d’attendre</Button>

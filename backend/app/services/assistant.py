@@ -3,6 +3,7 @@ import json
 import logging
 import re
 from datetime import datetime, time, timedelta, timezone
+from time import monotonic
 from uuid import UUID
 
 from sqlalchemy import case, delete, func, select
@@ -20,6 +21,9 @@ log = logging.getLogger(__name__)
 MAX_TURNS = 5
 DAILY_LIMIT = 20
 MAX_TOOL_CALLS = 6
+# Past any of these the next call must answer in text; 40 s keeps it inside the browser's 55 s wait.
+MAX_INPUT_TOKENS = 20_000
+DEADLINE_S = 40
 KEEP_DAYS = 90
 NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 EPHEMERAL = {"type": "ephemeral"}
@@ -66,19 +70,23 @@ def _numbers(text: str) -> set[float]:
 
 
 def _loop(db: Session, organization: str, messages: list[dict], now: datetime) -> tuple[str, list[dict]]:
-    """Answer text and sources. At most MAX_TOOL_CALLS tools run; then the model must answer in text."""
+    """Answer text and sources. At most MAX_TOOL_CALLS tools, MAX_INPUT_TOKENS or DEADLINE_S; then the model must
+    answer in text."""
     model, prompt = get_settings().claude_assistant_model, _system(db, organization, now)
     system = [{"type": "text", "text": prompt, "cache_control": EPHEMERAL}]
     messages_api = ai.client().messages
     # Everything the answer may quote besides tool results: prompt, history and question (all plain text here).
     seen, calls, results = " ".join([prompt, *(m["content"] for m in messages)]), 0, []
+    started, tokens_in, tokens_out = monotonic(), 0, 0
     while True:
         # Tools stay declared once used: the API rejects tool_use blocks in history without them.
-        forced = {"tool_choice": {"type": "none"}} if calls >= MAX_TOOL_CALLS else {}
+        spent = calls >= MAX_TOOL_CALLS or tokens_in > MAX_INPUT_TOKENS or monotonic() - started >= DEADLINE_S
+        forced = {"tool_choice": {"type": "none"}} if spent else {}
         db.commit()  # ends the read transaction: no connection or lock held during the model call
         with ai.gateway_errors():
             reply = messages_api.create(model=model, max_tokens=1024, system=system, tools=TOOLS,
                                         messages=messages, **forced)
+        tokens_in, tokens_out = tokens_in + reply.usage.input_tokens, tokens_out + reply.usage.output_tokens
         if reply.stop_reason == "end_turn":
             break
         if reply.stop_reason != "tool_use" or forced:
@@ -98,7 +106,8 @@ def _loop(db: Session, organization: str, messages: list[dict], now: datetime) -
         log.warning("assistant empty answer: tools=%d", calls)
         raise DomainError(502, "AI_FAILED")
     known = _numbers(seen + json.dumps([out for _, out in results]))
-    log.info("assistant tools=%d numbers_unverified=%d", min(calls, MAX_TOOL_CALLS), len(_numbers(answer) - known))
+    log.info("assistant tools=%d numbers_unverified=%d tokens_in=%d tokens_out=%d", min(calls, MAX_TOOL_CALLS),
+             len(_numbers(answer) - known), tokens_in, tokens_out)
     sources = []
     for name, out in results:
         if (s := _source(name, out)) and s not in sources:

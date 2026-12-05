@@ -164,8 +164,8 @@ dialog.modal.wk{width:min(680px,calc(100% - 24px))}
 .ask-q,.ask-a{animation:rise var(--t2) var(--e-out) backwards}
 .srcs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;white-space:normal}
 .src{padding:2px 8px;border-radius:999px;background:#F3F6FD;font-size:11px;color:#5B6676}
-.wait{display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-size:13px;white-space:normal}
-.wait small{font-size:12px}
+.req-wait{display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-size:13px;white-space:normal}
+.req-wait small{font-size:12px}
 .ask-f{display:flex;gap:8px}
 .ask-f .input{flex:1 1 auto;min-width:0}
 .ask-err{margin:0;font-size:13px;color:#B4232A}
