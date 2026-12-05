@@ -22,7 +22,13 @@ def main():
     if not token:
         parser.error('Set DEVICE_CONTROL_TOKEN for an enrolled test device.')
     boot, result, last = str(uuid.uuid4()), None, None
-    ssid = 'Demo-IoT'
+    ssid = 'Entreprise'
+    networks = [
+        {'ssid':'Entreprise', 'rssi':-42, 'security':'personal'},
+        {'ssid':'Entreprise-Invités', 'rssi':-58, 'security':'personal'},
+        {'ssid':'Salle de réunion', 'rssi':-72, 'security':'personal'},
+        {'ssid':'eduroam', 'rssi':-64, 'security':'enterprise'},
+    ]
     snapshot = {'radar_id': 1, 'revision': 1, 'gate_cm': 75, 'config': {
         'moving_max_gate': 4, 'stationary_max_gate': 5, 'disappearance_s': 5,
         'moving_thresholds': [50]*9, 'stationary_thresholds': [0, 0]+[40]*7}}
@@ -39,7 +45,9 @@ def main():
             elif command['id'] != last:
                 last = command['id']; p = command['payload']
                 result = {'command_id': last, 'ok': True}
-                if command['kind'] == 'set_wifi':
+                if command['kind'] == 'scan_wifi':
+                    result['networks'] = networks
+                elif command['kind'] == 'set_wifi':
                     ssid = p['ssid']
                 else:
                     if command['kind'] == 'set_range':

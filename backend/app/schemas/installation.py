@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 DeviceId = Annotated[str, Field(pattern=r"^esp32-[0-9A-F]{12}$")]
 Gate = Annotated[int, Field(strict=True, ge=2, le=8)]
@@ -34,7 +34,7 @@ class RadarSnapshot(StrictModel):
 
 
 class CommandIn(StrictModel):
-    kind: Literal["read_radar", "set_range", "set_wifi"]
+    kind: Literal["read_radar", "set_range", "scan_wifi", "set_wifi"]
     radar_id: int = Field(default=1, strict=True, ge=1, le=3)
     moving_max_gate: Gate | None = None
     stationary_max_gate: Gate | None = None
@@ -55,6 +55,19 @@ class CommandOut(BaseModel):
     error_code: str | None
 
 
+class WifiNetwork(StrictModel):
+    ssid: str = Field(min_length=1, max_length=32)
+    rssi: int = Field(strict=True, ge=-127, le=0)
+    security: Literal["personal", "enterprise", "open", "unsupported"]
+
+    @field_validator("ssid")
+    @classmethod
+    def valid_ssid(cls, value):
+        if not value.strip() or len(value.encode()) > 32 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+            raise ValueError("Invalid SSID")
+        return value
+
+
 class InstallationOut(BaseModel):
     device_id: str
     space_id: UUID | None
@@ -64,6 +77,8 @@ class InstallationOut(BaseModel):
     last_contact_at: datetime | None
     wifi_ssid: str | None
     wifi_rssi: int | None
+    wifi_networks: list[WifiNetwork]
+    wifi_scanned_at: datetime | None
     radar_ids: list[int]
     radar_configs: dict[str, RadarSnapshot]
     radar_read_required: list[int]
@@ -76,6 +91,7 @@ class ResultIn(StrictModel):
     ok: bool
     error_code: str | None = Field(default=None, max_length=64, pattern=r"^[A-Z0-9_]+$")
     snapshot: RadarSnapshot | None = None
+    networks: list[WifiNetwork] | None = Field(default=None, max_length=12)
 
 
 class PollIn(StrictModel):

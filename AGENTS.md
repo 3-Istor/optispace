@@ -169,6 +169,9 @@ the plugin `cnp@cnp-agent-kit`.
   Commands live in PostgreSQL, expire after 120 s, and succeed only on a device
   report with the actual radar reread or the new connected SSID. Wi-Fi command
   secrets require `DEVICE_COMMAND_KEY` (Fernet) in Vault; never log them.
+  `scan_wifi` returns up to 12 real nearby SSIDs, signal and security; persist
+  only confirmed scan results, clear on reboot/reassignment. Browser uses this
+  list, with a manual hidden-network fallback, never a browser Wi-Fi API.
 
 - Alembic autogenerate reads a renamed column as a drop plus an add. Rewrite it
   before it ships (see `.claude/rules/migrations.md`).

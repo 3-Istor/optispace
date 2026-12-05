@@ -62,6 +62,7 @@ def invalidate(db, device_id):
         install.credential_hash = None
         install.last_contact_at = None
         install.radar_ids, install.radar_configs = [], {}
+        install.wifi_networks, install.wifi_scanned_at = [], None
     if command := active_command(db, device_id):
         finish(command, "failed", "DEVICE_REASSIGNED")
 
@@ -123,6 +124,7 @@ def view(db, device_id, organization):
             "control_ready": bool(install.credential_hash), "online": online(install),
             "last_contact_at": install.last_contact_at, "wifi_ssid": install.wifi_ssid,
             "wifi_rssi": install.wifi_rssi, "radar_ids": install.radar_ids,
+            "wifi_networks": install.wifi_networks, "wifi_scanned_at": install.wifi_scanned_at,
             "radar_configs": install.radar_configs, "command": latest,
             "radar_read_required": install.radar_read_required,
             "wifi_change_available": bool(get_settings().device_command_key.get_secret_value())}
@@ -152,15 +154,12 @@ def enqueue(db, device_id, user, body: CommandIn):
             raise DomainError(422, "INVALID_WIFI")
         payload = {"ssid": body.ssid}
         secret = _cipher().encrypt(json.dumps({"password": password}).encode()).decode()
-    else:
+    elif body.kind != "scan_wifi":
         if body.radar_id not in install.radar_ids:
             raise DomainError(409, "RADAR_UNAVAILABLE")
         payload = {"radar_id": body.radar_id}
         if body.kind == "set_range":
             if body.radar_id in install.radar_read_required:
-                raise DomainError(409, "RADAR_READ_REQUIRED")
-            previous = db.get(DeviceCommand, install.latest_command_id) if install.latest_command_id else None
-            if previous and previous.kind != "set_wifi" and previous.status in ("failed", "expired"):
                 raise DomainError(409, "RADAR_READ_REQUIRED")
             current = install.radar_configs.get(str(body.radar_id))
             if not current or None in (body.moving_max_gate, body.stationary_max_gate,
@@ -197,7 +196,16 @@ def _result(db, install, body, command):
     if not result.ok:
         finish(command, "failed", result.error_code or "DEVICE_COMMAND_FAILED")
         return
-    if command.kind == "set_wifi":
+    if command.kind == "scan_wifi":
+        if result.networks is None:
+            finish(command, "failed", "WIFI_SCAN_NOT_CONFIRMED")
+            return
+        strongest = {}
+        for network in sorted(result.networks, key=lambda n: n.rssi, reverse=True):
+            strongest.setdefault(network.ssid, network.model_dump())
+        install.wifi_networks = list(strongest.values())
+        install.wifi_scanned_at = clock.now()
+    elif command.kind == "set_wifi":
         if body.wifi_ssid != command.payload["ssid"]:
             finish(command, "failed", "WIFI_NOT_CONFIRMED")
             return
@@ -234,6 +242,7 @@ def poll(db, body: PollIn, token):
         _result(db, install, body, command)
     if install.boot_id != body.boot_id:
         install.radar_configs = {}
+        install.wifi_networks, install.wifi_scanned_at = [], None
     install.boot_id, install.last_contact_at = body.boot_id, clock.now()
     install.wifi_ssid, install.wifi_rssi = body.wifi_ssid, body.wifi_rssi
     install.radar_ids = sorted(set(body.radar_ids))

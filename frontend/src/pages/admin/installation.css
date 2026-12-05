@@ -1,2 +1,32 @@
 .installation-layout{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;align-items:start}.installation-stack{display:flex;flex-direction:column;gap:18px;min-width:0}.installation-pad{padding:24px}.installation-pad h2,.installation-summary h2{font-size:18px;margin:0 0 12px}.installation-pad p{line-height:1.75;font-size:14px}.installation-pad .actions{margin-top:18px;flex-wrap:wrap}.installation-summary{position:sticky;top:24px;padding:24px;display:flex;flex-direction:column;gap:18px;overflow-wrap:anywhere}.installation-summary>img{align-self:center}.installation-summary h2{font-size:15px}.installation-summary p{font-size:13px;line-height:1.7;margin:0}.installation-summary dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px}.installation-summary dd{margin:0;text-align:right}.installation-summary dt{color:#5B6676}.installation-form .drawer-form{height:auto}.installation-form .drawer-b{overflow:visible}.installation-form{overflow:hidden}.installation-title{display:flex;align-items:center;justify-content:space-between;gap:12px}.installation-title select{max-width:145px}.installation-radar{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:center}.installation-radar svg{width:100%;height:auto}.installation-radar input[type=range]{width:100%;accent-color:#1E56D6;min-height:38px}.installation-instructions{padding-left:22px;font-size:14px;line-height:1.9}.installation-instructions li{margin:10px 0}.installation-pad code{overflow-wrap:anywhere;white-space:normal}.installation-pad .field{font-size:14px}.installation-pad .note{margin:16px 0}.installation-pad .input{min-height:38px}
 @media(max-width:1100px){.installation-layout{grid-template-columns:minmax(0,1fr)}.installation-summary{position:static}.installation-summary>img{display:none}}@media(max-width:600px){.installation-radar{grid-template-columns:1fr}.installation-pad{padding:18px}.installation-form .drawer-b,.installation-form .drawer-h,.installation-form .drawer-f{padding:18px}.installation-form .input{font-size:16px}.installation-form .pair{grid-template-columns:1fr}.installation-pad .actions .btn{min-height:38px}}
+.wifi-heading,.wifi-heading-title{display:flex;align-items:center;gap:14px}
+.wifi-heading{justify-content:space-between;margin-bottom:22px;gap:10px}
+.wifi-heading h2{margin:0 0 6px;font-size:18px}
+.wifi-mark,.wifi-dialog-icon{display:grid;place-items:center;background:#eef3ff;color:#2157da;border-radius:12px;width:46px;height:46px;flex-shrink:0}
+.wifi-signal{width:26px;height:26px;flex-shrink:0}
+.wifi-state{display:flex;align-items:center;gap:6px;color:#7a8495;font-size:12px}
+.wifi-state i{width:6px;height:6px;border-radius:50%;background:currentColor}
+.wifi-state.is-online{color:#18804a}
+.wifi-current{display:flex;flex-direction:column;gap:6px;padding:0 0 18px;font-size:13px}
+.wifi-current strong{font-size:15px;overflow-wrap:anywhere}
+.wifi-networks{border-top:1px solid #e8ecf3}
+.wifi-network{display:flex;width:100%;align-items:center;gap:16px;text-align:left;background:transparent;color:#27364c;border:0;border-bottom:1px solid #e8ecf3;padding:17px 4px;cursor:pointer;font:inherit;min-height:72px}
+.wifi-network:hover:enabled{background:#f7f9fd}
+.wifi-network:focus-visible{outline:2px solid #2157da;outline-offset:-2px;border-radius:6px}
+.wifi-network:disabled{cursor:default}
+.wifi-network:disabled:not(.is-current){color:#9ba4b2}
+.wifi-network.is-current{color:#2157da}
+.wifi-network-name{flex:1;min-width:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.wifi-network-name small{display:block;color:#7b8594;font-size:12px;font-weight:400;margin-top:5px}
+.wifi-network.is-current small{color:#18804a}
+.wifi-empty{padding:28px 4px;color:#7b8594;font-size:14px}
+.wifi-footer{display:flex;align-items:center;justify-content:space-between;padding-top:12px;font-size:12px;color:#98a1af}
+.wifi-footer .btn{padding-left:0;color:#52647c}
+.wifi-dialog-icon{width:52px;height:52px}
+.wifi-password{position:relative}
+.wifi-password .input{width:100%;padding-right:46px}
+.wifi-password button{position:absolute;right:2px;top:2px;bottom:2px;width:40px;border:0;background:transparent;color:#637089;display:grid;place-items:center;cursor:pointer;border-radius:6px}
+.installation-wifi dialog h2{overflow-wrap:anywhere}
+.installation-wifi dialog [role=alert]{color:#b4232a;font-size:13px}
+@media(max-width:600px){.wifi-heading .btn{padding:8px;font-size:12px}.wifi-network{gap:12px}.installation-wifi dialog .input{font-size:16px}}

@@ -217,6 +217,13 @@ Une portée n’est confirmée qu’après ACK et relecture exacte, sensibilité
 délai conservés ; après une erreur, une nouvelle lecture est obligatoire.
 Les secrets Wi-Fi sont supprimés de la commande quand elle se termine.
 
+La liste Wi-Fi provient d’une commande `scan_wifi` exécutée par l’ESP32 :
+recherche asynchrone, au plus 12 SSID distincts classés par signal. Le FM choisit
+un réseau puis saisit son mot de passe ; « Réseau masqué » permet une saisie
+manuelle. Les réseaux ouverts et Enterprise apparaissent indisponibles dans ce
+parcours WPA2 personnel. Le portail local propose aussi les réseaux détectés.
+Le navigateur ne scanne pas le Wi-Fi et n’invente aucun réseau en cas d’erreur.
+
 Le firmware correspondant est dans `Firmware_IOT`, branche locale
 `IOT-104-remote-installation`, avec `CONTROLE_DISTANT=1`, certificat `ROOT_CA`
 valide et URL HTTPS. Aucun flash ni déploiement automatique. Pour une recette

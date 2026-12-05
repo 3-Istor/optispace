@@ -15,6 +15,7 @@ def upgrade():
         sa.Column("credential_hash", sa.String()),
         sa.Column("last_contact_at", sa.DateTime(timezone=True)),
         sa.Column("boot_id", sa.String()), sa.Column("wifi_ssid", sa.String()), sa.Column("wifi_rssi", sa.Integer()),
+        sa.Column("wifi_networks", sa.JSON(), nullable=False), sa.Column("wifi_scanned_at", sa.DateTime(timezone=True)),
         sa.Column("radar_ids", sa.JSON(), nullable=False), sa.Column("radar_configs", sa.JSON(), nullable=False),
         sa.Column("radar_read_required", sa.JSON(), nullable=False),
         sa.Column("latest_command_id", sa.Uuid()))

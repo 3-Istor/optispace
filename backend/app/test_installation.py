@@ -205,3 +205,51 @@ def test_enrollment_is_staff_only_and_tokens_rotated(client, claims, rig):
     claims['groups'] = ['project-members']
     assert client.post('/api/v1/staff/device-installations', json={'device_id':ID,'organization':'demo-a'}).status_code == 200
     assert poll().status_code == 401
+
+
+def test_wifi_scan_is_device_reported_sorted_deduplicated_and_tenant_scoped(client, rig, claims):
+    poll, _ = rig
+    poll()
+    cmd = client.post(BASE+'/commands', json={'kind':'scan_wifi'}).json()
+    assert poll().json()['command']['payload'] == {}
+    networks = [{'ssid':'Office','rssi':-80,'security':'personal'},
+                {'ssid':'Guests','rssi':-60,'security':'personal'},
+                {'ssid':'Office','rssi':-42,'security':'personal'},
+                {'ssid':'eduroam','rssi':-65,'security':'enterprise'}]
+    assert client.get(BASE).json()['wifi_networks'] == []
+    poll({'command_id':cmd['id'],'ok':True,'networks':networks})
+    view = client.get(BASE).json()
+    assert [n['ssid'] for n in view['wifi_networks']] == ['Office','Guests','eduroam']
+    assert view['wifi_networks'][0]['rssi'] == -42 and view['wifi_scanned_at'] is not None
+    assert view['command']['status'] == 'succeeded' and view['radar_read_required'] == []
+    claims['organization'] = ['demo-b']
+    assert client.get(BASE).status_code == 404
+
+
+def test_wifi_scan_empty_failure_and_reboot_do_not_invent_networks(client, rig):
+    poll, _ = rig
+    poll()
+    for result, status in [({'ok':True},'failed'), ({'ok':True,'networks':[]},'succeeded'),
+                           ({'ok':False,'error_code':'WIFI_SCAN_FAILED'},'failed')]:
+        cmd = client.post(BASE+'/commands', json={'kind':'scan_wifi'}).json()
+        poll(); poll({'command_id':cmd['id'], **result})
+        assert client.get(BASE).json()['command']['status'] == status
+    cmd = client.post(BASE+'/commands', json={'kind':'scan_wifi'}).json()
+    poll(); poll({'command_id':cmd['id'],'ok':True,'networks':[{'ssid':'Office','rssi':-50,'security':'personal'}]})
+    poll(boot='restarted')
+    assert client.get(BASE).json()['wifi_networks'] == []
+    assert client.get(BASE).json()['wifi_scanned_at'] is None
+
+
+def test_bad_scan_does_not_invalidate_radar_and_rejects_unbounded_results(client, rig):
+    poll, _ = rig
+    read(client, poll)
+    cmd = client.post(BASE+'/commands', json={'kind':'scan_wifi'}).json()
+    poll()
+    invalid = {'command_id':cmd['id'],'ok':True,'networks':[{'ssid':'x'*33,'rssi':-50,'security':'personal'}]}
+    assert poll(invalid).status_code == 422
+    invalid['networks'] = [{'ssid':'Office','rssi':-50,'security':'personal'}]*13
+    assert poll(invalid).status_code == 422
+    poll({'command_id':cmd['id'],'ok':False,'error_code':'WIFI_SCAN_FAILED'})
+    assert client.post(BASE+'/commands', json={'kind':'set_range','moving_max_gate':6,
+        'stationary_max_gate':5,'expected_revision':123,'expected_gate_cm':75}).status_code == 201
