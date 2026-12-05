@@ -5,6 +5,7 @@ import { Dashboard } from './pages/admin/Dashboard.jsx'
 import { Devices } from './pages/admin/Devices.jsx'
 import { Settings } from './pages/admin/Settings.jsx'
 import { Spaces } from './pages/admin/Spaces.jsx'
+import { Installation, EnrollDevice } from './pages/admin/Installation.jsx'
 import { ErrorPage } from './pages/Errors.jsx'
 import { MyReservations } from './pages/MyReservations.jsx'
 import { Profile } from './pages/Profile.jsx'
@@ -17,8 +18,9 @@ import { Toaster } from './ui/Toast.jsx'
 const ROUTES = { '/': Reserve, '/reservations': MyReservations, '/profile': Profile }
 // Served to role facility_manager only (the backend enforces it anyway); /admin/* is a 403 page for employees, not found for staff.
 // Staff (OptiSpace devs and admins) only install devices.
-const STAFF_ROUTES = { '/': Devices }
+const STAFF_ROUTES = { '/': Devices, '/install': EnrollDevice }
 const FM_ROUTES = {
+  '/admin/install': Installation,
   '/admin': Dashboard, '/admin/spaces': Spaces, '/admin/devices': Devices, '/admin/settings': Settings, '/admin/profile': Profile,
 }
 

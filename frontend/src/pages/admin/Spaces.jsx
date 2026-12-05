@@ -317,7 +317,7 @@ function History({ space }) {
 }
 
 // Create/edit drawer. f.min/max_duration_min hold the overrides sent: null follows the type's default (Paramètres).
-function SpaceForm({ space, settings, known, onClose, onSaved }) {
+export function SpaceForm({ space, settings, known, onClose, onSaved, embedded = false, saveRequest }) {
   const ref = useRef(null)
   const fileRef = useRef(null)
   const [analysing, setAnalysing] = useState(false)
@@ -332,10 +332,10 @@ function SpaceForm({ space, settings, known, onClose, onSaved }) {
   }))
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const close = () => ref.current.close() // fires onClose, like Escape
+  const close = () => embedded ? onClose?.() : ref.current.close() // fires onClose, like Escape
   const set = (patch) => { setF({ ...f, ...patch }); setErr('') }
 
-  useEffect(() => { alive.current = true; if (!ref.current.open) ref.current.showModal(); return () => { alive.current = false } }, [])
+  useEffect(() => { alive.current = true; if (!embedded && !ref.current.open) ref.current.showModal(); return () => { alive.current = false } }, [])
 
   const [dMin, dMax] = TYPE_KEYS[f.type].map((k) => settings[k])
   const [min, max] = [f.min_duration_min ?? dMin, f.max_duration_min ?? dMax]
@@ -379,23 +379,25 @@ function SpaceForm({ space, settings, known, onClose, onSaved }) {
     setBusy(true)
     try {
       const body = { ...f, name: f.name.trim(), capacity: Number(f.capacity) }
-      const saved = await (isNew ? api.post('/spaces', body) : api.patch(`/spaces/${space.id}`, body))
+      const saved = await (saveRequest ? saveRequest(body) : isNew ? api.post('/spaces', body) : api.patch(`/spaces/${space.id}`, body))
       toast(isNew ? 'Espace ajouté.' : 'Espace mis à jour.')
       onSaved(saved ?? { ...space, ...body })
+      setBusy(false)
     } catch (e2) {
       // The only conflict on a space is its unique name.
-      setErr(e2.status === 409 ? 'Un espace porte déjà ce nom.' : errorText(e2))
+      setErr(e2.code === 'SPACE_NAME_TAKEN' ? 'Un espace porte déjà ce nom.' : errorText(e2))
       setBusy(false)
     }
   }
 
   const title = isNew ? 'Ajouter un espace' : 'Modifier l’espace'
+  const Frame = embedded ? 'section' : 'dialog'
   return (
-    <dialog ref={ref} className="drawer drawer-wide" aria-labelledby="sf-h" onClose={onClose}>
+    <Frame ref={ref} className={embedded ? "card installation-form" : "drawer drawer-wide"} aria-labelledby="sf-h" onClose={embedded ? undefined : onClose}>
       <form className="drawer-form" onSubmit={save}>
         <div className="drawer-h">
           <h2 id="sf-h" style={{ fontSize: 17 }}>{title}</h2>
-          <button type="button" className="btn btn-g icon-btn" style={{ width: 32, height: 32 }} aria-label="Fermer" onClick={close}><Icon d={ICONS.close} /></button>
+          {!embedded && <button type="button" className="btn btn-g icon-btn" style={{ width: 32, height: 32 }} aria-label="Fermer" onClick={close}><Icon d={ICONS.close} /></button>}
         </div>
         <div className="drawer-b">
           {isNew && <div className="field">
@@ -403,7 +405,6 @@ function SpaceForm({ space, settings, known, onClose, onSaved }) {
             <Button onClick={() => fileRef.current.click()} disabled={analysing} style={{ alignSelf: 'flex-start' }}>
               {analysing ? 'Analyse de la photo…' : 'Remplir depuis une photo'}
             </Button>
-            <span className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>Évitez les personnes dans le cadre : la photo est envoyée à Anthropic et n’est pas conservée.</span>
           </div>}
           {aiNote && <span role="status" style={{ fontSize: 13, lineHeight: 1.45, color: '#B45309' }}>Proposé par l’IA à partir de la photo : vérifiez avant d’enregistrer.</span>}
           <label className="field"><span className="lbl">Nom</span>
@@ -480,10 +481,10 @@ function SpaceForm({ space, settings, known, onClose, onSaved }) {
           <span role="alert" style={{ fontSize: 13, color: '#B4232A' }}>{err}</span>
         </div>
         <div className="drawer-f">
-          <Button onClick={close}>Annuler</Button>
+          {!embedded && <Button onClick={close}>Annuler</Button>}
           <Button variant="p" type="submit" busy={busy}>Enregistrer</Button>
         </div>
       </form>
-    </dialog>
+    </Frame>
   )
 }
