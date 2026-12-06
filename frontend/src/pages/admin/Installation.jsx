@@ -1,55 +1,57 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { errorText } from '../../messages.js'
-import { Link, useRoute } from '../../router.jsx'
+import { DEVICE_STATES, deviceState, errorText } from '../../messages.js'
 import { usePolling } from '../../usePolling.js'
 import { Button } from '../../ui/Button.jsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.jsx'
-import { EmptyState } from '../../ui/EmptyState.jsx'
 import { Loader } from '../../ui/Loader.jsx'
 import { Icon, ICONS } from '../../ui/Icon.jsx'
+import { LiveDot } from '../../ui/motion.jsx'
 import { PageHeader } from '../../ui/Shell.jsx'
 import { toast } from '../../ui/Toast.jsx'
-import { EQUIPMENT, SpaceForm } from './Spaces.jsx'
 import './installation.css'
 
 const pathFor = id => `/installations/${encodeURIComponent(id)}`
 const distance = (gate, cm) => `${(gate * cm / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m`
 const COMMAND_STATUS = { pending: 'En attente…', running: 'Application en cours…',
   succeeded: 'Réglages mis à jour.', expired: 'Délai dépassé. Réessayez.', failed: 'Le réglage a échoué.' }
+const STEPS = ['Wi-Fi', 'Portée', 'Desceller']
+const UNAVAILABLE = 'Contrôle à distance indisponible'
 
-export function Installation() {
-  const { query } = useRoute()
-  const id = query.get('device')
-  const load = useCallback(async () => {
-    const [installations, spaces, settings] = await Promise.all([
-      id ? api.get(pathFor(id)).then(d => [d]) : api.get('/installations'), api.get('/spaces'), api.get('/settings'),
-    ])
-    return { installations, spaces, settings, deviceId: id }
-  }, [id])
-  const { data, error, refresh } = usePolling(load, 3000)
-  const header = <PageHeader title="Installer une salle"><Link to="/admin/spaces" className="btn btn-s">Salles et bulles</Link></PageHeader>
-  if (!data || data.deviceId !== id) return <>{header}{error ? <EmptyState title="Installation indisponible">{errorText(error)}</EmptyState> : <Loader label="Recherche du boîtier" />}</>
-  if (!id) return <>{header}<p className="muted">Scannez l’étiquette NFC du boîtier ou choisissez un objet préparé pour votre entreprise.</p>
-    <div className="card rows">{data.installations.map(d => <Link className="hl" key={d.device_id} to={`/admin/install?device=${encodeURIComponent(d.device_id)}`}>
-      <b>{d.device_id}</b><span>{d.online ? 'Connecté' : 'À connecter'} · {d.space_id ? 'Salle associée' : 'Nouvelle installation'}</span>
-    </Link>)}{!data.installations.length && <p className="installation-pad muted">Aucun boîtier préparé. L’équipe OptiSpace doit d’abord l’enregistrer pour votre entreprise.</p>}</div></>
-  const device = data.installations[0]
-  const space = data.spaces.find(s => s.id === device.space_id)
-  return <>{header}{error && <p role="alert" className="note">Actualisation interrompue : les dernières données affichées peuvent être périmées.</p>}
-    <div className="installation-layout"><div className="installation-stack">
-      <SpaceForm key={space?.id ?? device.device_id} embedded space={space ?? { type: 'meeting_room' }} settings={data.settings}
-        known={[...new Set([...EQUIPMENT, ...data.spaces.flatMap(s => s.equipment ?? [])])]}
-        saveRequest={space ? undefined : body => api.post(`${pathFor(id)}/space`, body)} onSaved={refresh} />
-      <Connection device={device} stale={!!error} refresh={refresh} />
-      <Radar device={device} stale={!!error} refresh={refresh} />
-    </div><aside className="card installation-summary"><h2>Le boîtier de cette salle</h2><img src="/optispace.svg" alt="OptiSpace" width="64" height="64" />
-      <b>{device.device_id}</b><p className="muted">{device.online && !error ? 'Connecté au serveur' : 'Hors ligne ou premier Wi-Fi'}</p>
-      {!device.control_ready && <p className="note">L’équipe OptiSpace doit activer le contrôle de ce boîtier.</p>}
-      <dl><dt>Salle</dt><dd>{space?.name ?? 'À créer'}</dd><dt>Radars UART</dt><dd>{device.radar_ids.length || 'Aucun déclaré'}</dd><dt>Mise en service</dt><dd>{device.seal === 'sealed' ? 'Scellé' : 'Actif'}</dd></dl>
-      <Button onClick={async () => { try { await navigator.clipboard.writeText(location.href); toast('Lien NFC copié.') } catch { toast('Copiez l’adresse depuis votre navigateur.', 'err') } }}>Copier le lien NFC</Button>
-      {space && <Link to={`/admin/devices?id=${encodeURIComponent(id)}`} className="btn btn-s">Vérifier et desceller le boîtier</Link>}
-    </aside></div></>
+// Remote-control panel of one prepared box; the caller owns the space form and the layout.
+export function BoxPanel({ deviceId, onChanged, pending = false }) {
+  const load = useCallback(() => api.get(pathFor(deviceId)), [deviceId])
+  const { data: d, error, refresh } = usePolling(load, 3000)
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  if (!d || d.device_id !== deviceId) {
+    return error?.status === 404
+      ? <p className="note">Contrôle à distance non activé : à préparer par OptiSpace</p>
+      : error ? <p role="alert" className="note">{errorText(error)}</p> : <Loader label="Recherche du boîtier" />
+  }
+  const stale = !!error
+  const state = deviceState({ online: d.telemetry_online, seal: d.seal, space: d.space_id })
+  const step = !d.online ? 0 : !Object.keys(d.radar_configs ?? {}).length ? 1 : 2
+  const canUnseal = d.space_id && d.seal === 'sealed'
+  async function unseal() {
+    setBusy(true)
+    try { await api.post(`/devices/${encodeURIComponent(deviceId)}/unseal`, { confirm: true }); setConfirm(false); toast('Boîtier actif. Il mesure la présence.'); refresh(); onChanged?.() }
+    catch (e) { toast(errorText(e), 'err') }
+    finally { setBusy(false) }
+  }
+  return <div className="installation-stack">
+    {stale && <p role="alert" className="note">Actualisation interrompue : les dernières données affichées peuvent être périmées.</p>}
+    <section className="card installation-pad"><div className="installation-title"><b>{d.device_id}</b>
+      <span className="st box-state"><LiveDot color={DEVICE_STATES[state][1]} quiet={state !== 'active'} />{DEVICE_STATES[state][0]}</span></div>
+      <ol className="box-steps" aria-label="Étapes de mise en service">{STEPS.map((label, i) => <li key={label} aria-current={i === step ? 'step' : undefined} className={i < step ? 'is-done' : i === step ? 'is-now' : ''}>
+        <span aria-hidden="true">{i < step ? '✓' : i + 1}</span>{label}{i < step && <span className="sr-only"> (fait)</span>}</li>)}</ol></section>
+    <Connection device={d} stale={stale} refresh={refresh} />
+    <Radar device={d} stale={stale} refresh={refresh} />
+    {canUnseal && <section className="card installation-pad"><div className="actions">
+      <Button variant="p" disabled={pending} onClick={() => setConfirm(true)}>Desceller{pending && ' (après enregistrement)'}</Button></div>
+      <ConfirmDialog open={confirm} title="Desceller le boîtier ?" confirmLabel="Desceller" busy={busy} onConfirm={unseal} onCancel={() => setConfirm(false)}>
+        <p className="muted">Le boîtier mesurera la présence dans la salle.</p></ConfirmDialog></section>}
+  </div>
 }
 
 function CommandFeedback({ command }) {
@@ -98,7 +100,7 @@ function Connection({ device, stale, refresh }) {
     catch (err) { setError(errorText(err)); setPassword('') }
     finally { setBusy(false) }
   }
-  return <section className="card installation-pad installation-wifi"><div className="wifi-heading"><div className="wifi-heading-title"><span className="wifi-mark"><WifiSignal rssi={device.wifi_rssi} /></span><div><h2>Wi-Fi</h2><span className={`wifi-state ${online ? 'is-online' : ''}`}><i />{online ? 'Connecté' : 'À connecter'}</span></div></div>
+  return <section className="card installation-pad installation-wifi"><div className="wifi-heading"><div className="wifi-heading-title"><span className="wifi-mark"><WifiSignal rssi={device.wifi_rssi} /></span><div><h2>Wi-Fi</h2></div></div>
     {online && <Button variant="g" busy={scanning} disabled={active || requestingScan} onClick={scan} aria-label="Actualiser les réseaux"><Icon d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 11.6-2L20 9M4 15l2.9 3A7 7 0 0 0 18.5 16" />{scanning ? 'Recherche…' : 'Actualiser'}</Button>}</div>
     {online ? <>{device.wifi_ssid && !networks.some(n => n.ssid === device.wifi_ssid) && <div className="wifi-current"><span className="muted">Réseau actuel</span><strong>{device.wifi_ssid}</strong></div>}
       <div className="wifi-networks" aria-label="Réseaux Wi-Fi disponibles" aria-busy={scanning}>
@@ -111,7 +113,7 @@ function Connection({ device, stale, refresh }) {
       <div className="wifi-footer"><Button variant="g" disabled={active || requestingScan || !device.wifi_change_available} onClick={() => choose('', true)}>Réseau masqué</Button><span>2,4 GHz</span></div>
       {!device.wifi_change_available && <p role="status" className="note">Configuration Wi-Fi indisponible.</p>}
       {device.command?.kind === 'scan_wifi' && ['failed', 'expired'].includes(device.command.status) && <p role="status" className="note">Recherche indisponible. Réessayez.</p>}</>
-      : <><p className="muted">Maintenez BOOT 3 s, puis rejoignez <b>OptiSpace-{device.device_id.slice(-6)}</b> avec le code de l’étiquette.</p><div className="actions"><a className="btn btn-p" href="http://192.168.4.1" target="_blank" rel="noopener noreferrer">Configurer le Wi-Fi</a><Button onClick={refresh}>Vérifier</Button></div></>}
+      : <><p role="status" className="note">{UNAVAILABLE}</p><p className="muted">Maintenez BOOT 3 s, puis rejoignez <b>OptiSpace-{device.device_id.slice(-6)}</b> avec le code de l’étiquette.</p><div className="actions"><a className="btn btn-p" href="http://192.168.4.1" target="_blank" rel="noopener noreferrer">Configurer le Wi-Fi</a><Button onClick={refresh}>Vérifier</Button></div></>}
     {device.command?.kind === 'set_wifi' && <CommandFeedback command={device.command} />}
     {open && <dialog ref={dialog} className="modal" aria-labelledby="wifi-title" onClose={() => { setOpen(false); setPassword('') }}>
       <form className="installation-stack" onSubmit={submit}><span className="wifi-dialog-icon"><WifiSignal rssi={-40} /></span><h2 id="wifi-title">{hidden ? 'Réseau masqué' : ssid}</h2>
@@ -146,10 +148,13 @@ function Radar({ device, stale, refresh }) {
     {[...new Set([id, ...device.radar_ids])].sort().map(i => <option key={i} value={i}>Radar R{i}</option>)}</select></div>
     {snapshot?.gate_cm ? <><div className="installation-radar"><svg viewBox="0 0 300 180" role="img" aria-label="Secteur théorique de portée du radar">
       {[1, 0].map((n) => { const r = gates[n] * 16; return <path key={n} d={`M150 154 L${150-r*.866} ${154-r*.5} A${r} ${r} 0 0 1 ${150+r*.866} ${154-r*.5} Z`} fill={n ? '#C1E9E9' : '#C2D5FA'} fillOpacity=".6" stroke={n ? '#359B9D' : '#386FCD'} strokeDasharray={changed ? '5 5' : undefined} /> })}<circle cx="150" cy="154" r="8" fill="#09234A" /></svg>
-      <div className="installation-stack">{['Présence en mouvement', 'Présence immobile'].map((label, n) => <label className="field" key={label}>{label}<b>{distance(gates[n], snapshot.gate_cm)}</b><input type="range" min={2} max={8} step={1} value={gates[n]} disabled={!online || busy || active || failed} onChange={e => setDraft(gates.map((v, i) => i === n ? Number(e.target.value) : v))} /></label>)}</div></div>
+      <div className="radar-grid">{['Mouvement', 'Immobile'].map((label, n) => <Fragment key={label}><label htmlFor={`gate-${n}`}>{label}</label>
+        <input id={`gate-${n}`} type="range" min={2} max={8} step={1} value={gates[n]} disabled={!online || busy || active || failed} onChange={e => setDraft(gates.map((v, i) => i === n ? Number(e.target.value) : v))} />
+        <output htmlFor={`gate-${n}`}>{distance(gates[n], snapshot.gate_cm)}</output>
+        <div className="radar-ticks" aria-hidden="true">{[2, 4, 6, 8].map(g => <span key={g} className={`t${g}`} style={{ '--p': (g - 2) / 6 }}>{distance(g, snapshot.gate_cm)}</span>)}</div></Fragment>)}</div></div>
       <p className="muted">Pas de réglage : {snapshot.gate_cm} cm.</p></>
       : <p className="note">{snapshot ? 'Résolution inconnue : application en mètres indisponible.' : 'Relisez les réglages avant de modifier la portée.'}</p>}
-    {!online && <p className="note">Le boîtier doit être connecté et déclarer un radar UART disponible.</p>}
+    {!online && <p className="note">{device.online && !stale && device.control_ready ? 'Le boîtier doit déclarer un radar UART disponible.' : UNAVAILABLE}</p>}
     {['read_radar', 'set_range'].includes(device.command?.kind) && <CommandFeedback command={device.command} />}
     <div className="actions"><Button disabled={!online || busy || active} busy={busy} onClick={() => send('read_radar')}>Relire les réglages</Button>
       <Button variant="p" disabled={!online || busy || active || failed || !changed || !snapshot?.gate_cm} onClick={() => setConfirm(true)}>Appliquer au boîtier</Button></div>

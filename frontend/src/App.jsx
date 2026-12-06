@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { api } from './api.js'
-import { useRoute } from './router.jsx'
+import { Link, navigate, useRoute } from './router.jsx'
 import { Dashboard } from './pages/admin/Dashboard.jsx'
 import { Devices } from './pages/admin/Devices.jsx'
 import { Settings } from './pages/admin/Settings.jsx'
 import { Spaces } from './pages/admin/Spaces.jsx'
-import { Installation, EnrollDevice } from './pages/admin/Installation.jsx'
+import { EnrollDevice } from './pages/admin/Installation.jsx'
 import { ErrorPage } from './pages/Errors.jsx'
 import { Clients } from './pages/staff/Clients.jsx'
 import { Contact } from './pages/staff/Contact.jsx'
@@ -23,9 +23,16 @@ const ROUTES = { '/': Reserve, '/reservations': MyReservations, '/profile': Prof
 // Staff (OptiSpace devs and admins): platform console and device installation.
 const STAFF_ROUTES = { '/': Overview, '/clients': Clients, '/clients/contact': Contact, '/devices': Devices, '/install': EnrollDevice }
 const FM_ROUTES = {
-  '/admin/install': Installation,
+  '/admin/install': InstallRedirect,
   '/admin': Dashboard, '/admin/spaces': Spaces, '/admin/devices': Devices, '/admin/settings': Settings, '/admin/profile': Profile,
 }
+
+// Old NFC links keep working: the box panel now lives in Spaces.
+function Redirect({ to }) {
+  useEffect(() => navigate(to, { replace: true }), [to])
+  return null
+}
+const InstallRedirect = () => <Redirect to={'/admin/spaces' + location.search} />
 
 // GET /me failure -> what to show. A 401 that survives one reload means the gateway does not pass the token.
 const FAILURE = { 0: 'offline', 401: 'unauthenticated', 403: 'forbidden' }
@@ -65,7 +72,7 @@ export default function App() {
   const [me, setMe] = useState(null)
   const [failure, setFailure] = useState(null)
   const [booting, setBooting] = useState(FIRST_BOOT)
-  const { path, url } = useRoute()
+  const { path, url, query } = useRoute()
 
   useEffect(() => {
     const expired = () => setFailure((f) => f ?? 'session')
@@ -82,6 +89,11 @@ export default function App() {
   if (!me || booting) return <Loader full label="Chargement de vos espaces" />
 
   const fm = me.role === 'facility_manager'
+  const device = ['/admin/install', '/admin/spaces'].includes(path) ? query.get('device') : null
+  if (device && me.role === 'staff') return <Redirect to={'/devices?id=' + encodeURIComponent(device)} />
+  if (device && me.role === 'employee') {
+    return <Shell me={me}><p className="note">Cette étiquette sert à l’installation. Pour réserver cette salle, ouvrez <Link to="/">Réserver</Link>.</p><Toaster /></Shell>
+  }
   const Page = me.role === 'staff' ? STAFF_ROUTES[path] : ROUTES[path] ?? (fm ? FM_ROUTES[path] : undefined)
   return (
     <Shell me={me}>
