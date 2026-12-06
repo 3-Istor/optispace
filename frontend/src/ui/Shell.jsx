@@ -21,7 +21,10 @@ const FM_NAV = [
 
 const TABS = EMPLOYEE_NAV.flatMap(([, items]) => items)
 
-const STAFF_NAV = [['Installation', [['/', 'Boîtiers', ICONS.device], ['/install', 'Préparer un boîtier NFC', ICONS.nfc]]]]
+const STAFF_NAV = [
+  ['Pilotage', [['/', "Vue d'ensemble", ICONS.dashboard], ['/clients', 'Clients', ICONS.spaces]]],
+  ['Installation', [['/devices', 'Boîtiers', ICONS.device], ['/install', 'Préparer un boîtier NFC', ICONS.nfc]]],
+]
 
 const navOf = (me) => (me.role === 'staff' ? STAFF_NAV : me.role === 'facility_manager' ? FM_NAV : EMPLOYEE_NAV)
 
