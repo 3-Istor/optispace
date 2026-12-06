@@ -53,6 +53,11 @@ def _system(db: Session, organization: str, now: datetime) -> str:
 def _block(b) -> dict:
     if b.type == "tool_use":
         return {"type": "tool_use", "id": b.id, "name": b.name, "input": b.input}
+    # The model may think before calling a tool; the API wants those blocks back unchanged in the next call.
+    if b.type == "thinking":
+        return {"type": "thinking", "thinking": b.thinking, "signature": b.signature}
+    if b.type == "redacted_thinking":
+        return {"type": "redacted_thinking", "data": b.data}
     return {"type": "text", "text": b.text}
 
 
