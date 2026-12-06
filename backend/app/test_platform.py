@@ -1,12 +1,14 @@
 """Contract rules: subscription periods, MRR and cumulative revenue."""
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
 
 from app.errors import DomainError
-from app.models import Company, Subscription
+from app.models import Company, Device, Reservation, Subscription
+from app.models.enums import Presence, SealState
 from app.schemas.platform import SubscriptionIn
+from app.testkit import assert_no_space_name, at, book, make_space, make_user, observe
 from app.services.platform import add_subscription, delete_subscription, months, mrr_cents, revenue_cents
 
 TODAY = date(2027, 12, 10)
@@ -96,3 +98,106 @@ def test_delete_only_line(db, acme):
     delete_subscription(db, "acme", a.id)
     db.commit()
     assert all_lines(db) == [] and revenue_cents([], TODAY) == 0
+
+
+# --- API ---
+
+@pytest.fixture
+def staff(claims):
+    claims.update(groups=["project-admins"], organization=[])
+
+
+def put_company(client, org="demo-a", **body):
+    return client.put(f"/api/v1/platform/companies/{org}", json={"name": "Démo A", "signed_on": "2026-01-01", **body})
+
+
+def overview_row(client, org="demo-a"):
+    rows = client.get("/api/v1/platform/overview").json()["companies"]
+    return next(r for r in rows if r["organization"] == org)
+
+
+def test_platform_is_staff_only(client, claims):
+    assert client.get("/api/v1/platform/overview").status_code == 403
+    claims["groups"] = ["facility-managers"]
+    assert client.get("/api/v1/platform/overview").status_code == 403
+    claims.update(groups=["project-admins"], organization=["demo-a"])
+    assert client.get("/api/v1/platform/overview", headers={"X-OptiSpace-View": "company"}).status_code == 403
+    assert client.get("/api/v1/platform/overview").status_code == 200
+
+
+def test_overview_lists_every_alias(client, db, staff):
+    make_user(db, "g1", organization="ghost-co")
+    row = overview_row(client, "ghost-co")
+    assert (row["complete"], row["mrr_cents"], row["name"]) == (False, 0, "ghost-co")
+    assert len(row["mrr_by_month"]) == 12
+    assert client.get("/api/v1/platform/companies/ghost-co").status_code == 200
+    assert client.get("/api/v1/platform/companies/ghost-co/contacts").status_code == 200
+    assert client.get("/api/v1/platform/companies/nobody").json() == {"detail": "COMPANY_NOT_FOUND"}
+
+
+def test_put_then_subscriptions_flow(client, staff):
+    assert put_company(client).status_code == 200
+    url = "/api/v1/platform/companies/demo-a/subscriptions"
+    first = client.post(url, json={"rooms": 10, "starts_on": "2026-01-01"})
+    assert first.status_code == 201
+    assert client.post(url, json={"rooms": 12, "starts_on": "2026-06-01"}).status_code == 201
+    assert overview_row(client)["mrr_cents"] == 12 * 3900
+    first_id = first.json()["subscriptions"][0]["id"]
+    gone = client.delete(f"{url}/{first_id}")
+    assert (gone.status_code, gone.json()) == (409, {"detail": "NOT_LAST_SUBSCRIPTION"})
+
+
+def test_device_states_and_occupied(client, db, frozen_clock, staff):
+    now = frozen_clock.now
+    fresh, stale, sealed = (make_space(db, name=n) for n in ("a", "b", "c"))
+    for space, seen, seal in ((fresh, now, SealState.UNSEALED), (stale, now - timedelta(minutes=5), SealState.UNSEALED),
+                              (sealed, now, SealState.SEALED)):
+        device = db.query(Device).filter_by(space_id=space.id).one()
+        device.last_seen_at, device.seal = seen, seal
+    db.commit()
+    observe(db, fresh, Presence.PRESENT, now)
+    devices = overview_row(client)["devices"]
+    assert devices == {"in_service": 1, "offline": 1, "sealed": 1, "occupied_now": 1}
+    states = {s["code"]: s["state"] for s in client.get("/api/v1/platform/companies/demo-a").json()["spaces"]}
+    assert sorted(states.values()) == ["in_service", "offline", "sealed"]
+
+
+def test_risk_levels(client, db, frozen_clock, staff):
+    now = frozen_clock.now
+    space = make_space(db)
+    db.query(Device).one().last_seen_at = now - timedelta(hours=25)
+    db.commit()
+    for d in range(30, 50):
+        book(db, space, now - timedelta(days=d), now - timedelta(days=d) + timedelta(hours=1))
+    for d in range(1, 11):
+        book(db, space, now - timedelta(days=d), now - timedelta(days=d) + timedelta(hours=1))
+    risk = overview_row(client)["risk"]
+    assert risk == {"level": "risk", "reasons": [
+        "Réservations −50 % sur 4 semaines", "1 boîtier hors ligne depuis plus de 24 h"]}
+    db.add(Company(organization="demo-a", name="A", signed_on=date(2026, 1, 1), created_at=now - timedelta(days=15)))
+    db.commit()
+    assert "Aucun FM connecté depuis plus de 14 jours" in overview_row(client)["risk"]["reasons"]
+    db.query(Company).one().created_at = now - timedelta(days=1)
+    db.commit()
+    assert "Aucun FM connecté depuis plus de 14 jours" not in overview_row(client)["risk"]["reasons"]
+
+
+def test_freed_minutes(client, db, frozen_clock, staff):
+    space = make_space(db)
+    book(db, space, at("10:00", 1), at("11:00", 1), released_at=at("10:15", 1))
+    assert overview_row(client)["freed_min_30d"] == 45
+
+
+def test_contacts_are_fms_only(client, db, staff):
+    make_user(db, "emp")
+    make_user(db, "fm", is_fm=True, email="fm@a.fr", phone="0102", display_name="Fée")
+    contacts = client.get("/api/v1/platform/companies/demo-a/contacts").json()
+    assert contacts == [{"name": "Fée", "email": "fm@a.fr", "phone": "0102", "last_seen_at": None}]
+
+
+def test_platform_never_returns_space_names(client, db, staff):
+    make_space(db, name="Atlas Confidentiel")
+    make_user(db, "fm", is_fm=True)
+    put_company(client)
+    for url in ("overview", "companies/demo-a", "companies/demo-a/contacts"):
+        assert_no_space_name(client.get(f"/api/v1/platform/{url}").json(), "Atlas Confidentiel")
