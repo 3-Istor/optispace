@@ -94,7 +94,9 @@ def online(install):
 
 def create_space(db, device_id, organization, body):
     """Only a staff-prepared, unassigned device may be commissioned by its FM."""
-    device, _ = scoped(db, device_id, organization)
+    device, install = scoped(db, device_id, organization)
+    if not install.credential_hash:  # staff detached it: the revoked box is no longer the company's to use
+        raise DomainError(404, "DEVICE_NOT_FOUND")
     if device.space_id:
         raise DomainError(409, "DEVICE_ALREADY_ASSIGNED")
     space = Space(organization=organization, **body.model_dump())
@@ -112,7 +114,9 @@ def _space_has_device(db, space_id):
 
 def attach(db, device_id, organization, space_id):
     """Attach a prepared box to an existing, box-less space; the token and seal are kept."""
-    device, _ = scoped(db, device_id, organization)
+    device, install = scoped(db, device_id, organization)
+    if not install.credential_hash:  # staff detached it: the revoked box is no longer the company's to use
+        raise DomainError(404, "DEVICE_NOT_FOUND")
     if device.space_id:
         raise DomainError(409, "DEVICE_ALREADY_ASSIGNED")
     space = db.get(Space, space_id)

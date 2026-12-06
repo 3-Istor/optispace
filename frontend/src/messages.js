@@ -109,10 +109,10 @@ export const SPACE_STATES = {
 // GET /devices item -> key of DEVICE_STATES; offline wins so a dead box is never shown as fine.
 export const deviceState = (d) => (!d.online ? 'offline' : d.seal === 'unsealed' ? 'active' : d.space ? 'sealed' : 'new')
 export const DEVICE_STATES = {
-  new: ['Scellé, non affecté', '#D9771F'],
-  sealed: ['Scellé', '#D9771F'],
+  new: ['Scellé, non affecté', '#8A94A3'],
+  sealed: ['Scellé', '#8A94A3'],
   active: ['En ligne', '#1A8F4E'],
-  offline: ['Hors ligne', '#D63F45'],
+  offline: ['Hors ligne', '#8A94A3'],
 }
 
 export const SPACE_TYPES = { meeting_room: 'Salle de réunion', individual_booth: 'Bulle individuelle' }

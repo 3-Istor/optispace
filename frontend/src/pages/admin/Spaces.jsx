@@ -106,7 +106,7 @@ export function Spaces() {
   if (!data) return <>{header}{error ? <EmptyState title="Chargement impossible">{errorText(error)}</EmptyState> : <Loader label="Chargement des espaces" />}</>
 
   const { spaces, devices, installations } = data
-  const free = installations.filter((i) => !i.space_id)
+  const free = installations.filter((i) => !i.space_id && i.control_ready)
   const known = [...new Set([...EQUIPMENT, ...spaces.flatMap((s) => s.equipment ?? [])])]
   const deviceOf = Object.fromEntries(devices.filter((d) => d.space).map((d) => [d.space.id, d]))
   const ofType = spaces.filter((s) => s.type === type).sort(byName)
@@ -207,7 +207,7 @@ export function Spaces() {
               {booking(cur.current_reservation) && <><dt className="muted">En cours</dt><dd style={{ margin: 0 }}>{booking(cur.current_reservation)}</dd></>}
             </dl>
           ) : tab === 'box' ? (deviceOf[cur.id]
-            ? <div className="box-flat"><BoxPanel key={deviceOf[cur.id].id} deviceId={deviceOf[cur.id].id} onChanged={refresh} /></div>
+            ? <div className="box-flat"><BoxPanel key={deviceOf[cur.id].id} deviceId={deviceOf[cur.id].id} device={deviceOf[cur.id]} onChanged={refresh} /></div>
             : (
               <div className="fade" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '16px 20px 20px', fontSize: 13 }}>
                 <b style={{ fontSize: 14, fontWeight: 500 }}>Pas de boîtier</b>

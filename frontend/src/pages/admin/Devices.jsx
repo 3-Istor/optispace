@@ -23,7 +23,7 @@ const loadStaff = loader('/staff/spaces') // every company's spaces, with their 
 
 const ORDER = ['new', 'offline', 'sealed', 'active'] // what needs action first
 // Fleet summary, also the list filter: [key, word after the count, states, dot colour]
-const FLEET = [['all', 'boîtier', ORDER], ['active', 'en ligne', ['active'], '#1A8F4E'], ['offline', 'hors ligne', ['offline'], '#D63F45'], ['sealed', 'scellé', ['new', 'sealed'], '#D9771F']]
+const FLEET = [['all', 'boîtier', ORDER], ['active', 'en ligne', ['active'], '#1A8F4E'], ['offline', 'hors ligne', ['offline'], '#8A94A3'], ['sealed', 'scellé', ['new', 'sealed'], '#8A94A3']]
 const MONO = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 12, color: '#5B6676', overflowWrap: 'anywhere' }
 const STEPS = ['Affecter', 'Desceller', 'Actif']
 

@@ -194,7 +194,7 @@ le jeton précédent. L’étiquette NFC contient seulement le domaine de l’ap
 suivi de `/admin/spaces?device=<identifiant>` (les anciennes étiquettes
 `/admin/install?device=` redirigent), jamais un mot de passe ni un jeton.
 
-Après SSO, seul un FM de l’entreprise préparée accède à la page **Salles et
+Après SSO, seul un FM de l’entreprise préparée voit et règle ce boîtier, depuis **Salles et
 bulles**. Onglet « Ajouter un espace » : nouvel espace, ou « Espace existant »
 (sans boîtier ; un espace qui a encore un boîtier n’en reçoit pas un second, le
 staff détache d’abord l’ancien). Wi-Fi et portée radar se règlent avant

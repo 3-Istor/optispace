@@ -24,40 +24,46 @@ export const BoxState = ({ state }) => (
   <span className="st box-state"><LiveDot color={DEVICE_STATES[state][1]} quiet={state !== 'active'} />{DEVICE_STATES[state][0]}</span>
 )
 
-// Remote-control panel of one prepared box; the caller owns the space form and the layout.
-export function BoxPanel({ deviceId, onChanged, pending = false }) {
-  const load = useCallback(() => api.get(pathFor(deviceId)), [deviceId])
-  const { data: d, error, refresh } = usePolling(load, 3000)
+// Desceller button + confirmation; also used when the box has no remote control.
+function Unseal({ deviceId, onDone }) {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
-  if (!d || d.device_id !== deviceId) {
-    return error?.status === 404
-      ? <p className="note">Contrôle à distance non activé : à préparer par OptiSpace</p>
-      : error ? <p role="alert" className="note">{errorText(error)}</p> : <Loader label="Recherche du boîtier" />
-  }
-  const stale = !!error
-  const state = deviceState({ online: d.telemetry_online, seal: d.seal, space: d.space_id })
-  const step = !d.online ? 0 : !Object.keys(d.radar_configs ?? {}).length ? 1 : d.space_id && d.seal !== 'sealed' ? 3 : 2
-  const canUnseal = d.space_id && d.seal === 'sealed'
   async function unseal() {
     setBusy(true)
-    try { await api.post(`/devices/${encodeURIComponent(deviceId)}/unseal`, { confirm: true }); setConfirm(false); toast('Boîtier actif. Il mesure la présence.'); refresh(); onChanged?.() }
+    try { await api.post(`/devices/${encodeURIComponent(deviceId)}/unseal`, { confirm: true }); setConfirm(false); toast('Boîtier actif. Il mesure la présence.'); onDone() }
     catch (e) { toast(errorText(e), 'err') }
     finally { setBusy(false) }
   }
+  return <section className="card installation-pad"><div className="actions">
+    <Button variant="p" onClick={() => setConfirm(true)}>Desceller</Button></div>
+    <ConfirmDialog open={confirm} title="Desceller le boîtier ?" confirmLabel="Desceller" busy={busy} onConfirm={unseal} onCancel={() => setConfirm(false)}>
+      <p className="muted">Le boîtier mesurera la présence dans la salle.</p></ConfirmDialog></section>
+}
+
+// Remote-control panel of one prepared box; `device` is its GET /devices entry, shown when control is not enabled.
+export function BoxPanel({ deviceId, device, onChanged, pending = false }) {
+  const load = useCallback(() => api.get(pathFor(deviceId)), [deviceId])
+  const { data: d, error, refresh } = usePolling(load, 3000)
+  if (!d || d.device_id !== deviceId) {
+    if (error?.status !== 404) return error ? <p role="alert" className="note">{errorText(error)}</p> : <Loader label="Recherche du boîtier" />
+    return <div className="installation-stack">
+      {device && <section className="card installation-pad"><div className="installation-title"><b>{deviceId}</b><BoxState state={deviceState(device)} /></div></section>}
+      {device?.space && device.seal === 'sealed' && <Unseal deviceId={deviceId} onDone={() => onChanged?.()} />}
+      <p className="note">Contrôle à distance non activé : à préparer par OptiSpace</p></div>
+  }
+  const stale = !!error
+  const state = deviceState({ online: d.telemetry_online, seal: d.seal, space: d.space_id })
+  const step = !d.online ? 0 : d.space_id && d.seal !== 'sealed' ? 3 : !Object.keys(d.radar_configs ?? {}).length ? 1 : 2
   return <div className="installation-stack">
     {stale && <p role="alert" className="note">Actualisation interrompue : les dernières données affichées peuvent être périmées.</p>}
     <section className="card installation-pad"><div className="installation-title"><b>{d.device_id}</b>
       <BoxState state={state} /></div>
       <ol className="box-steps" aria-label="Étapes de mise en service">{STEPS.map((label, i) => <li key={label} aria-current={i === step ? 'step' : undefined} className={i < step ? 'is-done' : i === step ? 'is-now' : ''}>
-        <span aria-hidden="true">{i < step ? '✓' : i + 1}</span>{label}{i < step && <span className="sr-only"> (fait)</span>}</li>)}</ol>
+        <span aria-hidden="true">{i < step ? '✓' : i + 1}</span>{label}{pending && i === 2 && ' (après enregistrement)'}{i < step && <span className="sr-only"> (fait)</span>}</li>)}</ol>
       {!remoteUp(d, stale) && <p role="status" className="muted box-off">{UNAVAILABLE}</p>}</section>
     <Connection device={d} stale={stale} refresh={refresh} />
     <Radar device={d} stale={stale} refresh={refresh} />
-    {canUnseal && <section className="card installation-pad"><div className="actions">
-      <Button variant="p" disabled={pending} onClick={() => setConfirm(true)}>Desceller{pending && ' (après enregistrement)'}</Button></div>
-      <ConfirmDialog open={confirm} title="Desceller le boîtier ?" confirmLabel="Desceller" busy={busy} onConfirm={unseal} onCancel={() => setConfirm(false)}>
-        <p className="muted">Le boîtier mesurera la présence dans la salle.</p></ConfirmDialog></section>}
+    {d.space_id && d.seal === 'sealed' && <Unseal deviceId={deviceId} onDone={() => { refresh(); onChanged?.() }} />}
   </div>
 }
 
@@ -112,7 +118,7 @@ function Connection({ device, stale, refresh }) {
     {online ? <>{device.wifi_ssid && !networks.some(n => n.ssid === device.wifi_ssid) && <div className="wifi-current"><span className="muted">Réseau actuel</span><strong>{device.wifi_ssid}</strong></div>}
       <div className="wifi-networks" aria-label="Réseaux Wi-Fi disponibles" aria-busy={scanning}>
         {networks.map(network => <button type="button" className={`wifi-network ${network.ssid === device.wifi_ssid ? 'is-current' : ''}`} key={network.ssid} disabled={active || requestingScan || !device.wifi_change_available || network.security !== 'personal'} onClick={() => choose(network.ssid)}>
-          <WifiSignal rssi={network.rssi} /><span className="wifi-network-name">{network.ssid}<small>{network.ssid === device.wifi_ssid ? 'Connecté' : network.security === 'enterprise' ? 'Identifiant requis' : network.security !== 'personal' ? 'Non compatible' : 'Sécurisé'}</small></span>
+          <WifiSignal rssi={network.rssi} /><span className="wifi-network-name">{network.ssid}<small>{network.ssid === device.wifi_ssid ? 'Réseau actuel' : network.security === 'enterprise' ? 'Identifiant requis' : network.security !== 'personal' ? 'Non compatible' : 'Sécurisé'}</small></span>
           <Icon d={network.security === 'open' ? 'M9 5l7 7-7 7' : ICONS.lock} size={16} /><Icon d={network.ssid === device.wifi_ssid ? 'M5 12l4 4 10-10' : 'M9 5l7 7-7 7'} size={16} />
         </button>)}
         {!networks.length && <div className="wifi-empty">{scanning ? 'Recherche des réseaux…' : device.wifi_scanned_at ? 'Aucun réseau trouvé.' : 'Rechercher un réseau à proximité.'}</div>}

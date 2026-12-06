@@ -7,6 +7,7 @@ from cryptography.fernet import Fernet
 import pytest
 from sqlalchemy import select
 
+from app import clock
 from app.models import Device, Space
 from app.models.device_installation import DeviceCommand, DeviceInstallation
 from app.services.installation import invalidate
@@ -301,8 +302,24 @@ def test_attach_race_on_unique_space_is_409(client, db, rig, monkeypatch):
     assert (r.status_code, r.json()['detail']) == (409, 'SPACE_HAS_DEVICE')
 
 
-def test_installation_reports_telemetry_status_and_new_link(client, claims, rig):
+def test_installation_reports_telemetry_status_and_new_link(client, claims, db, rig):
     assert client.get(BASE).json()['telemetry_online'] is False  # enroll backdates last_seen_at by 30 s
+    db.get(Device, ID).last_seen_at = clock.now()
+    db.commit()
+    assert client.get(BASE).json()['telemetry_online'] is True
     claims['groups'] = ['project-members']
     r = client.post('/api/v1/staff/device-installations', json={'device_id': ID, 'organization': 'demo-a'})
     assert r.json()['installation_path'] == f'/admin/spaces?device={ID}'
+
+
+def test_box_detached_by_staff_is_not_attachable_by_the_old_company(client, claims, rig):
+    space = _space(client)
+    assert client.post(BASE + '/attach', json={'space_id': space['id']}).status_code == 200
+    claims['groups'] = ['project-members']
+    assert client.patch(f'/api/v1/devices/{ID}', json={'space_id': None}).status_code == 200
+    claims['groups'] = ['facility-managers']
+    other = _space(client, 'Other')
+    r = client.post(BASE + '/attach', json={'space_id': other['id']})
+    assert (r.status_code, r.json()['detail']) == (404, 'DEVICE_NOT_FOUND')
+    r = client.post(BASE + '/space', json={'name': 'New', 'type': 'meeting_room', 'capacity': 4})
+    assert (r.status_code, r.json()['detail']) == (404, 'DEVICE_NOT_FOUND')
