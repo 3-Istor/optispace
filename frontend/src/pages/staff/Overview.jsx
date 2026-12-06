@@ -4,48 +4,20 @@ import { Link } from '../../router.jsx'
 import { toParis } from '../../time.js'
 import { usePolling } from '../../usePolling.js'
 import { EmptyState } from '../../ui/EmptyState.jsx'
-import { Icon, ICONS } from '../../ui/Icon.jsx'
 import { Loader } from '../../ui/Loader.jsx'
 import { PageHeader } from '../../ui/Shell.jsx'
-import { Columns, HBars, Legend, StackedBar, StackedColumns, Timeline } from './charts.jsx'
-import { colorOf, eur, foldMonthly, hours, timeline } from './series.js'
+import { Badge, ClientsTable, Columns, HBars, Legend, Panel, RISK, StackedBar, StackedColumns, Tile, Timeline } from './charts.jsx'
+import { colorOf, DEVICE_COLORS, dayOf, eur, foldMonthly, hours, timeline } from './series.js'
 import './staff.css'
 
 const load = () => api.get('/platform/overview')
 
 const LONG = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const SHORT = new Intl.DateTimeFormat('fr-FR', { month: 'short', year: '2-digit', timeZone: 'UTC' })
-const DAY = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 const month = (fmt, ym) => fmt.format(new Date(`${ym}-01T00:00:00Z`))
-const dayOf = (iso) => DAY.format(new Date(`${iso}T00:00:00Z`))
 const pct = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1, signDisplay: 'exceptZero' })
 
-const DEVICE_COLORS = { in_service: '#1E56D6', offline: '#8A94A3', sealed: '#D5DCE6' }
 const DEVICE_LEGEND = [{ label: 'En service', color: DEVICE_COLORS.in_service }, { label: 'Hors ligne', color: DEVICE_COLORS.offline }, { label: 'Scellés', color: DEVICE_COLORS.sealed }]
-const CHECK = 'M5 12.5l4.5 4.5L19 7.5'
-// level -> [label, .tag tone, icon]
-const RISK = { ok: ['OK', 'good', CHECK], watch: ['À surveiller', 'warn', ICONS.warn], risk: ['À risque', 'bad', ICONS.warn] }
-
-// Icon + label, never colour alone.
-const Badge = ({ label, tone, d }) => <span className={`tag sc-badge ${tone}`}><Icon d={d} size={12} strokeWidth={2.2} />{label}</span>
-
-function status(c) {
-  if (!c.complete) return <Badge label="À compléter" tone="" d={ICONS.settings} />
-  if (c.devices.in_service === 0 && c.devices.sealed > 0) return <Badge label="Installation en cours" tone="" d={ICONS.clock} />
-  const [label, tone, d] = RISK[c.risk.level]
-  return <Badge label={label} tone={tone} d={d} />
-}
-
-const Tile = ({ label, value, note, tone }) => (
-  <div className="card sc-tile"><span className="muted">{label}</span><b className="num">{value}</b><span className={`sc-note ${tone ?? 'muted'}`}>{note}</span></div>
-)
-
-const Panel = ({ title, aside, children }) => (
-  <section className="card sc-panel">
-    <div className="sc-ph"><h2>{title}</h2>{aside && <span className="muted">{aside}</span>}</div>
-    {children}
-  </section>
-)
 
 export function Overview() {
   const { data, error } = usePolling(load, 30000)
@@ -134,16 +106,7 @@ export function Overview() {
         </Panel>
       </div>
 
-      <section className="card rows sc-scroll" aria-label="Tous les clients">
-        <div className="hl sc-t head"><span>Client</span><span>Abonnement</span><span>Salles</span><span>MRR</span><span>Client depuis</span><span>Statut</span></div>
-        {companies.map((c) => (
-          <Link key={c.organization} to={href(c)} className="hl sc-t num">
-            <span className="sc-name"><i style={{ background: colorFor(c) }} />{c.name}</span>
-            <span>{c.plan ?? '—'}</span><span>{c.rooms}</span><span>{eur(c.mrr_cents)}</span>
-            <span>{c.signed_on ? dayOf(c.signed_on) : '—'}</span>{status(c)}
-          </Link>
-        ))}
-      </section>
+      <ClientsTable companies={companies} colorFor={colorFor} href={href} />
     </>
   )
 }

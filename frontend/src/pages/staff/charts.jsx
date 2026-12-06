@@ -1,4 +1,6 @@
 import { Link } from '../../router.jsx'
+import { Icon, ICONS } from '../../ui/Icon.jsx'
+import { dayOf, eur } from './series.js'
 
 // Flex-div charts, no library. Every mark carries a title tooltip; colours come from series.js.
 export const Legend = ({ items }) => (
@@ -90,3 +92,47 @@ export function Timeline({ rows, todayIndex, from, to, fmt }) {
     </div>
   )
 }
+
+const CHECK = 'M5 12.5l4.5 4.5L19 7.5'
+// level -> [label, .tag tone, icon]
+export const RISK = { ok: ['OK', 'good', CHECK], watch: ['À surveiller', 'warn', ICONS.warn], risk: ['À risque', 'bad', ICONS.warn] }
+
+// Icon + label, never colour alone.
+export const Badge = ({ label, tone, d }) => <span className={`tag sc-badge ${tone}`}><Icon d={d} size={12} strokeWidth={2.2} />{label}</span>
+
+export function RiskBadge({ level }) {
+  const [label, tone, d] = RISK[level]
+  return <Badge label={label} tone={tone} d={d} />
+}
+
+// Company row -> badge: fiche missing, installation under way, else the risk level.
+export function status(c) {
+  if (!c.complete) return <Badge label="À compléter" tone="" d={ICONS.settings} />
+  if (c.devices.in_service === 0 && c.devices.sealed > 0) return <Badge label="Installation en cours" tone="" d={ICONS.clock} />
+  return <RiskBadge level={c.risk.level} />
+}
+
+export const Tile = ({ label, value, note, tone }) => (
+  <div className="card sc-tile"><span className="muted">{label}</span><b className="num">{value}</b><span className={`sc-note ${tone ?? 'muted'}`}>{note}</span></div>
+)
+
+export const Panel = ({ title, aside, children }) => (
+  <section className="card sc-panel">
+    <div className="sc-ph"><h2>{title}</h2>{aside && <span className="muted">{aside}</span>}</div>
+    {children}
+  </section>
+)
+
+// One .hl row per company, each linking to href(company).
+export const ClientsTable = ({ companies, colorFor, href }) => (
+  <section className="card rows sc-scroll" aria-label="Tous les clients">
+    <div className="hl sc-t head"><span>Client</span><span>Abonnement</span><span>Salles</span><span>MRR</span><span>Client depuis</span><span>Statut</span></div>
+    {companies.map((c) => (
+      <Link key={c.organization} to={href(c)} className="hl sc-t num">
+        <span className="sc-name"><i style={{ background: colorFor(c) }} />{c.name}</span>
+        <span>{c.plan ?? '—'}</span><span>{c.rooms}</span><span>{eur(c.mrr_cents)}</span>
+        <span>{c.signed_on ? dayOf(c.signed_on) : '—'}</span>{status(c)}
+      </Link>
+    ))}
+  </section>
+)

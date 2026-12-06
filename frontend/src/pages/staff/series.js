@@ -3,6 +3,11 @@ const EUR = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 export const eur = (cents) => `${EUR.format(cents / 100)} €`
 export const hours = (min) => `${Math.round(min / 60)} h`
 
+const DAY = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+export const dayOf = (iso) => DAY.format(new Date(`${iso}T00:00:00Z`))
+
+export const DEVICE_COLORS = { in_service: '#1E56D6', offline: '#8A94A3', sealed: '#D5DCE6' }
+
 const PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac']
 const OTHERS = { color: '#8A94A3', label: 'Autres' }
 
@@ -27,6 +32,8 @@ export function foldMonthly(companies, colorMap) {
 }
 
 const day = (s) => Date.parse(`${s}T00:00:00Z`)
+// Whole days from one ISO date ("2026-12-06") to another, both Paris calendar days.
+export const dayDiff = (from, to) => Math.round((day(to) - day(from)) / 864e5)
 const addYear = (s) => `${+s.slice(0, 4) + 1}${s.slice(4)}`
 
 // Rows with positions in 0..1 on an axis from the first signed month to the last deadline (or today + 1 year).
