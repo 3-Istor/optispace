@@ -1,13 +1,15 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { DEVICE_STATES, deviceState, errorText, floorLabel, SPACE_STATES, SPACE_TYPES } from '../../messages.js'
+import { assistantErrorText, DEVICE_STATES, deviceState, errorText, floorLabel, SPACE_STATES, SPACE_TYPES } from '../../messages.js'
 import { Link } from '../../router.jsx'
-import { fmtAgo, fmtDelta, fmtDuration, fmtTime, fromParis, toParis } from '../../time.js'
+import { dayLabel, fmtAgo, fmtDayMonth, fmtDelta, fmtDuration, fmtPeriod, fmtTime, fromParis, toParis } from '../../time.js'
 import { usePolling } from '../../usePolling.js'
+import { Button } from '../../ui/Button.jsx'
 import { EmptyState } from '../../ui/EmptyState.jsx'
 import { Icon } from '../../ui/Icon.jsx'
 import { Loader } from '../../ui/Loader.jsx'
 import { Count, LiveDot } from '../../ui/motion.jsx'
+import { RequestWait } from '../../ui/RequestWait.jsx'
 import { PageHeader } from '../../ui/Shell.jsx'
 
 // [label, Paris days ending today, synthesis title]
@@ -171,6 +173,153 @@ function todo(d) {
   return [`${d.space?.name ?? d.id} hors ligne`, `Dernière connexion ${fmtAgo(d.last_seen_at)}.`]
 }
 
+const SUGGESTIONS = [
+  'Quelle salle a le plus de réservations sans personne ce mois-ci\u00a0?',
+  'Quels espaces sont utilisés sans réservation\u00a0?',
+  'L’occupation progresse-t-elle par rapport au mois dernier\u00a0?',
+]
+const MAX_TURNS = 5
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`
+
+// Source pills of an answer, duplicates merged: "Chiffres du 1er au 30 nov.", "5 espaces".
+const pills = (sources) => [...new Set(sources.flatMap((s) => [s.period && `Chiffres ${fmtPeriod(s.period)}`, plural(s.spaces, 'espace')]).filter(Boolean))]
+
+// Question panel. `conv` is null for a new conversation. `fresh(c)` swaps the conversation and remounts the panel,
+// which aborts a question still waiting; answers only call setConv, so the live region survives them.
+function Ask({ conv, setConv, fresh }) {
+  const [text, setText] = useState('')
+  const [pending, setPending] = useState(null)
+  const [error, setError] = useState(null)
+  const [said, setSaid] = useState('')
+  const abort = useRef(null)
+  const thread = useRef(null)
+  const panel = useRef(null)
+  const input = useRef(null)
+  const turns = conv?.turns ?? []
+  const remaining = conv?.remaining ?? MAX_TURNS
+  const closed = remaining === 0 || error?.code === 'CONVERSATION_NOT_FOUND'
+
+  useEffect(() => () => abort.current?.abort(), [])
+  useEffect(() => {
+    thread.current?.scrollTo({ top: thread.current.scrollHeight })
+  }, [turns.length, pending])
+
+  async function send(question) {
+    question = question.trim()
+    if (!question || pending) return
+    abort.current = new AbortController()
+    setPending(question)
+    setError(null)
+    setText('')
+    try {
+      // nginx's 60 s proxy_read_timeout is the ceiling: give up just before it answers 504.
+      const r = await api.post('/ai/ask', { conversation_id: conv?.id, question }, false, { signal: abort.current.signal, timeout: 55000 })
+      setConv({ id: r.conversation_id, remaining: r.remaining, turns: [...turns, { question, answer: r.answer, sources: r.sources }] })
+      setSaid(r.answer)
+    } catch (e) {
+      setText(question)
+      if (e.code !== 'CANCELLED') setError(e)
+      // Another tab may have taken the last question: show the conversation as stored.
+      if (e.code === 'CONVERSATION_FULL' && conv) api.get(`/ai/conversations/${conv.id}`).then(setConv, () => {})
+    } finally {
+      setPending(null)
+      // Back to the field, unless the user moved focus elsewhere on the page meanwhile.
+      const at = document.activeElement
+      if (!at || at === document.body || panel.current?.contains(at)) input.current?.focus()
+    }
+  }
+
+  return (
+    <section className="card ask" aria-labelledby="ask-h" ref={panel}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 10px' }}>
+        <h2 id="ask-h" style={{ fontSize: 15 }}>Poser une question</h2>
+        <span className="muted" style={{ fontSize: 12 }}>Assistant IA, sur les chiffres de votre entreprise</span>
+        {conv && !closed && <button type="button" className="link tap" style={{ marginLeft: 'auto' }} onClick={() => fresh(null)}>Nouvelle conversation</button>}
+      </div>
+      <p className="sr-only" aria-live="polite">{said}</p>
+      {(turns.length > 0 || pending) && (
+        <div className="thread" ref={thread}>
+          {turns.map((t, i) => (
+            <Fragment key={i}>
+              <p className="ask-q">{t.question}</p>
+              <div className="ask-a">
+                {t.answer}
+                {t.sources.length > 0 && <span className="srcs" aria-label="Sources">{pills(t.sources).map((p) => <span key={p} className="src">{p}</span>)}</span>}
+              </div>
+            </Fragment>
+          ))}
+          {pending && <p className="ask-q">{pending}</p>}
+        </div>
+      )}
+      {/* Outside the scrolled thread, so its growing text and button stay in view. */}
+      {pending && (
+        <div className="ask-a">
+          <RequestWait title="L’assistant consulte vos chiffres…" after="Le serveur peut terminer la réponse malgré l’arrêt : elle apparaîtra dans l’onglet Conversations."
+            onCancel={() => abort.current.abort()} />
+        </div>
+      )}
+      {error && <p className="ask-err" role="alert">{assistantErrorText(error)}</p>}
+      {closed ? (
+        <Button variant="p" onClick={() => fresh(null)} style={{ alignSelf: 'flex-start' }}>Nouvelle conversation</Button>
+      ) : <>
+        <form className="ask-f" onSubmit={(e) => { e.preventDefault(); send(text) }}>
+          {/* readOnly, not disabled, so focus stays in the field while waiting */}
+          <input ref={input} className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={500} readOnly={!!pending}
+            placeholder="Ex. : quel espace est le moins utilisé ?" aria-label="Votre question" />
+          <Button variant="p" type="submit" disabled={!!pending || !text.trim()}>Envoyer</Button>
+        </form>
+        {!pending && !turns.length && (
+          <div className="sugs" aria-label="Exemples de questions">
+            {SUGGESTIONS.map((s) => <button key={s} type="button" className="chip" onClick={() => send(s)}>{s}</button>)}
+          </div>
+        )}
+      </>}
+      <span className="limit">{plural(remaining, 'question')} {remaining > 1 ? 'restantes' : 'restante'} dans cette conversation · réponses générées par IA, à vérifier</span>
+    </section>
+  )
+}
+
+// "aujourd’hui", "hier", else "28 nov."
+const when = (iso) => ({ 'AUJ.': 'aujourd’hui', HIER: 'hier' })[dayLabel(iso)] ?? fmtDayMonth(iso)
+
+// The FM's own conversations, newest first; a click reopens one in the question panel.
+function Conversations({ onOpen }) {
+  const [list, setList] = useState(null)
+  const [error, setError] = useState(null)
+  useEffect(() => {
+    api.get('/ai/conversations').then(setList, setError)
+  }, [])
+  const open = (id) => api.get(`/ai/conversations/${id}`).then(onOpen, setError)
+
+  return (
+    <>
+      <section className="card rows" aria-labelledby="conv-h">
+        <h2 id="conv-h" style={{ fontSize: 15, padding: '14px 18px 8px' }}>Vos conversations</h2>
+        {error && <p className="ask-err" role="alert" style={{ padding: '0 18px 12px' }}>{assistantErrorText(error)}</p>}
+        {!list ? (!error && <Loader label="Chargement des conversations" />)
+          : !list.length ? <p className="muted" style={{ margin: 0, padding: '4px 18px 14px', fontSize: 13 }}>Aucune conversation pour l’instant : posez une question depuis la vue d’ensemble.</p>
+            : <>
+              <div className="hl conv head" aria-hidden="true">
+                <span>Première question</span><span className="wide-only">Date</span><span className="r wide-only">Questions</span><span />
+              </div>
+              {list.map((c) => (
+                <button key={c.id} type="button" className="hl conv row" onClick={() => open(c.id)}>
+                  <span style={{ overflowWrap: 'anywhere' }}>
+                    {c.first_question}
+                    <small className="conv-n">{when(c.created_at)} · {c.turns} / {MAX_TURNS}</small>
+                  </span>
+                  <span className="num wide-only">{when(c.created_at)}</span>
+                  <span className="r num wide-only">{c.turns} / {MAX_TURNS}<span className="sr-only"> questions</span></span>
+                  <Icon d="M5 12h14M13 6l6 6-6 6" size={14} style={{ color: GREY }} />
+                </button>
+              ))}
+            </>}
+      </section>
+      <p className="limit" style={{ margin: 0 }}>Seul vous voyez vos conversations. Conservées 90 jours.</p>
+    </>
+  )
+}
+
 // Company figures from GET /insights/company (computed once per period choice, no polling), then the live
 // state and the devices to handle, polled every 5 s.
 export function Dashboard() {
@@ -180,6 +329,19 @@ export function Dashboard() {
   const [tries, setTries] = useState(0)
   const [hours, setHours] = useState(null)
   const [open, setOpen] = useState(null)
+  const [tab, setTab] = useState('ov')
+  const [conv, setConv] = useState(null)
+  const [askKey, setAskKey] = useState(0)
+
+  const fresh = (c) => {
+    setConv(c)
+    setAskKey((k) => k + 1)
+  }
+  const reopen = (c) => {
+    fresh(c)
+    setTab('ov')
+    requestAnimationFrame(() => document.getElementById('ask-h')?.scrollIntoView({ block: 'nearest' }))
+  }
 
   useEffect(() => {
     api.get('/settings').then(setHours, () => {}) // the opening-hours line is left out when it fails
@@ -234,12 +396,20 @@ export function Dashboard() {
           </>}
         </p>
       )}
-      {/* The Conversations tab joins this list when the question assistant ships. */}
       <div className="ptabs" role="tablist" aria-label="Vues du tableau de bord">
-        <button type="button" className="ptab" role="tab" id="tab-ov" aria-selected="true" aria-controls="panel-ov">Vue d’ensemble</button>
+        {[['ov', 'Vue d’ensemble'], ['cv', 'Conversations']].map(([key, label]) => (
+          <button key={key} type="button" className="ptab" role="tab" id={`tab-${key}`} aria-selected={tab === key} aria-controls={`panel-${key}`}
+            onClick={() => setTab(key)}>{label}</button>
+        ))}
       </div>
 
-      <div id="panel-ov" role="tabpanel" aria-labelledby="tab-ov" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {tab === 'cv' && (
+        <div id="panel-cv" role="tabpanel" aria-labelledby="tab-cv" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <Conversations onOpen={reopen} />
+        </div>
+      )}
+      {/* Kept mounted behind the Conversations tab, so a question still waiting is not lost. */}
+      <div id="panel-ov" role="tabpanel" aria-labelledby="tab-ov" style={{ display: tab === 'ov' ? 'flex' : 'none', flexDirection: 'column', gap: 18 }}>
         {figures && (
           <section className="kpis" aria-label="Indicateurs">
             {DURATIONS.map(([key, label, color, good]) => (
@@ -258,7 +428,7 @@ export function Dashboard() {
         <div className="cols-2">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {!ins ? (
-              failed ? <EmptyState title="Indicateurs indisponibles" actions={<button type="button" className="link" style={{ fontSize: 13 }} onClick={() => setTries((n) => n + 1)}>Réessayer</button>}>{errorText(failed)}</EmptyState>
+              failed ? <EmptyState title="Indicateurs indisponibles" actions={<button type="button" className="link tap" style={{ fontSize: 13 }} onClick={() => setTries((n) => n + 1)}>Réessayer</button>}>{errorText(failed)}</EmptyState>
                 : <section className="card" style={{ padding: '0 18px' }}><Loader label="Calcul des indicateurs de l’entreprise" /></section>
             ) : ins.status === 'closed' ? (
               <EmptyState title="Jour non ouvré">Aucune heure ouvrée sur cette période : les indicateurs reprennent au prochain jour ouvré.</EmptyState>
@@ -312,6 +482,7 @@ export function Dashboard() {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <Ask key={askKey} conv={conv} setConv={setConv} fresh={fresh} />
             <section className="card" aria-labelledby="now-h" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 8 }}>
               <h2 id="now-h" style={{ fontSize: 15 }}>En ce moment</h2>
               {floors.map((floor) => (
