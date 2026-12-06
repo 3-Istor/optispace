@@ -338,6 +338,7 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
   useEffect(() => { alive.current = true; if (!embedded && !ref.current.open) ref.current.showModal(); return () => { alive.current = false } }, [])
 
   const [dMin, dMax] = TYPE_KEYS[f.type].map((k) => settings[k])
+  const [mMin, mMax] = TYPE_KEYS.meeting_room.map((k) => settings[k])
   const [min, max] = [f.min_duration_min ?? dMin, f.max_duration_min ?? dMax]
   const custom = f.min_duration_min != null || f.max_duration_min != null
 
@@ -424,7 +425,7 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
           <div className="field" role="group" aria-labelledby="sf-type">
             <span className="lbl" id="sf-type">Type</span>
             <div className="type-btns">
-              {[['meeting_room', 'Salle de réunion', `Plusieurs personnes, durée par défaut ${fmtDuration(dMin)} à ${fmtDuration(dMax)}`],
+              {[['meeting_room', 'Salle de réunion', `Plusieurs personnes, durée par défaut ${fmtDuration(mMin)} à ${fmtDuration(mMax)}`],
                 ['individual_booth', 'Bulle individuelle', 'Une personne, appels et travail au calme']].map(([t, label, hint]) => (
                 <button key={t} type="button" aria-pressed={f.type === t} onClick={() => set({ type: t })}>
                   <b>{label}</b><small>{hint}</small>
@@ -443,10 +444,10 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
               </select>
             </label>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 38 }}>
             <button type="button" role="switch" className="tog" aria-checked={f.is_active} aria-label="Ouvert à la réservation"
               style={{ background: f.is_active ? '#1E56D6' : '#C9D0DA', flex: 'none' }} onClick={() => set({ is_active: !f.is_active })}><span /></button>
-            <span style={{ display: 'flex', flexDirection: 'column' }}>
+            <span style={{ display: 'flex', flexDirection: 'column', cursor: 'pointer', flex: 1, minHeight: 38, justifyContent: 'center' }} onClick={() => set({ is_active: !f.is_active })}>
               <span style={{ fontWeight: 500 }}>Ouvert à la réservation</span>
               <span className="muted" style={{ fontSize: 12 }}>Décochez pour fermer la salle sans la supprimer.</span>
             </span>
