@@ -2,10 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
 import { DEVICE_STATES, deviceState, errorText, floorLabel, SPACE_TYPES } from '../../messages.js'
 import { fmtDuration, fmtTime, fromParis, presenceSpans, toParis } from '../../time.js'
-import { Link, navigate, useRoute } from '../../router.jsx'
+import { Link, useRoute } from '../../router.jsx'
 import { usePolling } from '../../usePolling.js'
 import { Button } from '../../ui/Button.jsx'
-import { ConfirmDialog } from '../../ui/ConfirmDialog.jsx'
 import { EmptyState } from '../../ui/EmptyState.jsx'
 import { Icon, ICONS } from '../../ui/Icon.jsx'
 import { Loader } from '../../ui/Loader.jsx'
@@ -14,10 +13,11 @@ import { PageHeader } from '../../ui/Shell.jsx'
 import { StatusBadge } from '../../ui/StatusBadge.jsx'
 import { Stepper } from '../../ui/Stepper.jsx'
 import { toast } from '../../ui/Toast.jsx'
+import { BoxPanel, BoxState } from './Installation.jsx'
 
 const load = async () => {
-  const [spaces, devices, settings] = await Promise.all([api.get('/spaces'), api.get('/devices'), api.get('/settings')])
-  return { spaces, devices, settings }
+  const [spaces, devices, settings, installations] = await Promise.all([api.get('/spaces'), api.get('/devices'), api.get('/settings'), api.get('/installations')])
+  return { spaces, devices, settings, installations }
 }
 
 export const EQUIPMENT = ['Écran', 'Visioconférence', 'Tableau blanc', 'Accessible PMR', 'Paperboard', 'Vidéoprojecteur']
@@ -45,10 +45,12 @@ const durations = (s) => `${fmtDuration(s.min_duration_min)} à ${fmtDuration(s.
   + (s.min_duration_override == null && s.max_duration_override == null ? ' (par défaut)' : '')
 
 // A space with no device has no measured state: grey "Sans boîtier" instead of "Hors ligne".
+// A box that does not measure (offline, sealed) shows its own state, rendered as in BoxPanel.
 const status = (s, device) => (s.is_active === false
   ? <StatusBadge state="sealed">Hors service</StatusBadge>
   : !device ? <StatusBadge state="sealed">Sans boîtier</StatusBadge>
-    : <StatusBadge state={s.space_state} releaseAt={s.current_reservation?.release_at} />)
+    : deviceState(device) !== 'active' ? <BoxState state={deviceState(device)} />
+      : <StatusBadge state={s.space_state} releaseAt={s.current_reservation?.release_at} />)
 
 // "Camille Martin · 14:00 à 15:00" for the current reservation (booker_name is sent to Facility managers only).
 function booking(r) {
@@ -56,152 +58,278 @@ function booking(r) {
   return [r.booker_name, r.start_at && `${fmtTime(r.start_at)} à ${fmtTime(r.end_at)}`].filter(Boolean).join(' · ') || null
 }
 
-function deviceText(d) {
-  const st = deviceState(d)
-  return [DEVICE_STATES[st][0], st === 'offline' ? '#B4232A' : st === 'active' ? '#3A4555' : '#8A4A0E']
-}
-
 const tabStyle = (on) => ({
   height: 38, padding: 0, border: 0, background: 'transparent', font: 'inherit', fontSize: 13, fontWeight: 500, cursor: 'pointer',
   borderBottom: `2px solid ${on ? '#1E56D6' : 'transparent'}`, color: on ? '#0E1726' : '#5B6676', marginBottom: -1,
 })
+const tabBar = (gap, pad = 0) => ({ display: 'flex', gap, padding: `0 ${pad}px`, borderBottom: '1px solid #E4E8EE' })
+const attachBox = (device, spaceId) => api.post(`/installations/${encodeURIComponent(device)}/attach`, { space_id: spaceId })
+const boxOptions = (free) => free.map((i) => <option key={i.device_id} value={i.device_id}>{i.device_id}</option>)
 
-// AdminSalles.dc.html: table, detail panel (Détails / Historique) and the create/edit drawer.
+// Tab, selection and sub-tab live in state, seeded from ?tab=, ?id= and ?device= when the data first arrives:
+// navigate() would remount the page (App keys it by URL) and reload it.
 export function Spaces() {
   const { data, error, refresh } = usePolling(load, 5000)
   const { query } = useRoute()
+  const device = query.get('device')
+  const [pageTab, setPageTab] = useState(null) // 'add' | 'edit', null until the data says which
   const [picked, setType] = useState(null)
   const [q, setQ] = useState('')
   const [selId, setSelId] = useState(query.get('id')) // ?id= opens that space, as the dashboard tiles do
-  const [pair, setPair] = useState(null) // space whose "Associer un boîtier" dialog is open
+  const [landing, setLanding] = useState(null) // {id, box} just saved or attached, until the refresh shows it
   const aside = useRef(null)
   const type = picked ?? data?.spaces.find((s) => s.id === selId)?.type ?? 'meeting_room'
   const [tab, setTab] = useState('details')
-  const [form, setForm] = useState(null) // the space being edited; {type} for a new one
+  const [pick, setPick] = useState('') // free box chosen in the Boîtier sub-tab of a space with none
+  const [busy, setBusy] = useState(false)
+  const [form, setForm] = useState(null) // the space being edited
+  const warned = useRef(false)
+
+  const inst = device ? data?.installations.find((i) => i.device_id === device) : undefined
+  // A box placed before NFC installation has no installation row, only a device.
+  const placedIn = inst?.space_id ?? (device && data?.devices.find((d) => d.id === device)?.space?.id)
+  if (data && !pageTab) {
+    const asked = query.get('tab')
+    setPageTab(['add', 'edit'].includes(asked) ? asked : (inst && !inst.space_id) || !data.spaces.length ? 'add' : 'edit')
+    if (placedIn) { setSelId(placedIn); setTab('box') }
+  }
+  const unknown = !!(device && data && !inst && !placedIn)
+  useEffect(() => {
+    if (unknown && !warned.current) { warned.current = true; toast(errorText({ code: 'DEVICE_NOT_FOUND' }), 'err') }
+  }, [unknown])
 
   const header = (
     <PageHeader title="Salles et bulles">
-      <Button variant="p" disabled={!data} onClick={() => setForm({ type })}><Icon d="M12 5v14M5 12h14" />Ajouter un espace</Button>
+      {pageTab !== 'add' && <Button variant="p" disabled={!data} onClick={() => setPageTab('add')}><Icon d="M12 5v14M5 12h14" />Ajouter un espace</Button>}
     </PageHeader>
-  )
-  const drawer = form && data && (
-    <SpaceForm space={form} settings={data.settings} known={[...new Set([...EQUIPMENT, ...data.spaces.flatMap((s) => s.equipment ?? [])])]} onClose={() => setTimeout(() => setForm(null), EXIT_MS)}
-      onSaved={(s) => { setForm(null); setType(s.type); setSelId(s.id); refresh() }} />
   )
   if (!data) return <>{header}{error ? <EmptyState title="Chargement impossible">{errorText(error)}</EmptyState> : <Loader label="Chargement des espaces" />}</>
 
-  const { spaces, devices } = data
+  const { spaces, devices, installations } = data
+  const free = installations.filter((i) => !i.space_id && i.control_ready)
+  const known = [...new Set([...EQUIPMENT, ...spaces.flatMap((s) => s.equipment ?? [])])]
   const deviceOf = Object.fromEntries(devices.filter((d) => d.space).map((d) => [d.space.id, d]))
   const ofType = spaces.filter((s) => s.type === type).sort(byName)
   const needle = q.trim().toLowerCase()
   const rows = ofType.filter((s) => s.name.toLowerCase().includes(needle))
   const cur = ofType.find((s) => s.id === selId) ?? rows[0] ?? ofType[0]
+  const landed = landing && spaces.some((s) => s.id === landing.id) && (!landing.box || deviceOf[landing.id])
+  if (landed) setLanding(null)
+  const waiting = landing && !landed && landing.id === selId
+  const chosen = free.some((i) => i.device_id === pick) ? pick : free[0]?.device_id
   // On a phone the sheet sits under the list: bring it into view.
   const select = (id) => { setSelId(id); setTimeout(() => aside.current?.scrollIntoView({ block: 'nearest' })) }
   const pairButton = (s) => (
-    <Button onClick={(e) => { e.stopPropagation(); setPair(s) }}>Associer un boîtier</Button>
+    <Button onClick={(e) => { e.stopPropagation(); select(s.id); setTab('box') }}>Associer un boîtier</Button>
+  )
+  // After a save or an attach: that space, sub-tab Boîtier. box: wait until /devices lists the box too.
+  const land = (saved, box) => {
+    setPageTab('edit'); setType(saved.type); setSelId(saved.id); setTab('box'); setQ(''); setLanding({ id: saved.id, box }); refresh()
+  }
+  async function attach(box, spaceId) {
+    setBusy(true)
+    try { land(await attachBox(box, spaceId), true); toast('Boîtier associé.') } catch (e) { toast(errorText(e), 'err') } finally { setBusy(false) }
+  }
+
+  const drawer = form && (
+    <SpaceForm space={form} settings={data.settings} known={known} onClose={() => setTimeout(() => setForm(null), EXIT_MS)}
+      onSaved={(s) => { setForm(null); setType(s.type); setSelId(s.id); refresh() }} />
+  )
+
+  const edit = !ofType.length ? (
+    <EmptyState title="Aucun espace de ce type" actions={<Button variant="p" onClick={() => setPageTab('add')}>Ajouter un espace</Button>}>
+      Les espaces créés ici apparaissent dans la recherche des employés.
+    </EmptyState>
+  ) : (
+    <div className="cols" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 360px)', gap: 16, alignItems: 'start' }}>
+      <section className="card sp-list" aria-label="Espaces" style={{ overflow: 'hidden' }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="tbl tbl-stack">
+            <thead><tr><th style={{ paddingLeft: 20 }}>Espace</th><th>Capacité</th><th className="c-dur">Durées</th><th>Boîtier</th><th>Statut</th></tr></thead>
+            <tbody>
+              {rows.map((s) => {
+                const device = deviceOf[s.id]
+                return (
+                  <tr key={s.id} className="row" aria-selected={s.id === cur.id} onClick={() => select(s.id)}>
+                    <td style={{ paddingLeft: 20 }}>
+                      <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.35 }}>
+                        <button type="button" className="link" style={{ fontSize: 14, fontWeight: 500, color: '#0E1726', textAlign: 'left' }}>{s.name}</button>
+                        <span className="muted" style={{ fontSize: 12 }}>{s.code} · {floorLabel(s.floor)}</span>
+                      </span>
+                    </td>
+                    <td className="num" data-l="Capacité">{s.capacity}</td>
+                    <td className="num muted c-dur" data-l="Durées" style={{ fontSize: 13 }}>{durations(s)}</td>
+                    <td data-l={device && 'Boîtier'}>{device ? <span className="num muted" style={{ fontSize: 13 }}>{device.id}</span> : pairButton(s)}</td>
+                    <td>
+                      <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        {status(s, device)}
+                        {booking(s.current_reservation) && <span className="muted" style={{ fontSize: 12 }}>{booking(s.current_reservation)}</span>}
+                      </span>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!rows.length && <p className="muted" style={{ margin: 0, padding: '28px 20px', textAlign: 'center' }}>Aucun espace ne correspond à « {q.trim()} ».</p>}
+      </section>
+
+      <aside ref={aside} className="card fade" key={cur.id} aria-labelledby="sp-h" style={{ overflow: 'hidden', position: 'sticky', top: 20 }}>
+        <div style={{ padding: '18px 20px 0', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span className="lbl">{SPACE_TYPES[cur.type]}</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <h2 id="sp-h" style={{ fontSize: 18 }}>{cur.name}</h2>
+            <Button onClick={() => setForm(cur)} aria-label={`Modifier ${cur.name}`}>Modifier</Button>
+          </div>
+          <span style={{ marginTop: 4 }}>{status(cur, deviceOf[cur.id])}</span>
+        </div>
+        <div role="tablist" aria-label="Fiche" style={{ ...tabBar(18, 20), marginTop: 14 }}>
+          {[['details', 'Détails'], ['box', 'Boîtier'], ['history', 'Historique']].map(([k, label]) => (
+            <button key={k} type="button" role="tab" id={`tab-${k}`} aria-selected={tab === k} aria-controls="sp-panel"
+              onClick={() => setTab(k)} style={tabStyle(tab === k)}>{label}</button>
+          ))}
+        </div>
+        <div role="tabpanel" id="sp-panel" aria-labelledby={`tab-${tab}`}>
+          {tab === 'details' ? (
+            <dl className="fade" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 110px) minmax(0, 1fr)', gap: '10px 12px', margin: 0, padding: '16px 20px 20px', fontSize: 13 }}>
+              <dt className="muted">Description</dt><dd style={{ margin: 0 }}>{cur.description || 'Aucune'}</dd>
+              <dt className="muted">Étage</dt><dd style={{ margin: 0 }}>{floorLabel(cur.floor)}</dd>
+              <dt className="muted">Capacité</dt><dd className="num" style={{ margin: 0 }}>{cur.capacity}</dd>
+              <dt className="muted">Équipements</dt><dd style={{ margin: 0 }}>{cur.equipment?.join(', ') || 'Aucun'}</dd>
+              <dt className="muted">Durées</dt><dd className="num" style={{ margin: 0 }}>{durations(cur)}</dd>
+              <dt className="muted">Boîtier</dt>
+              <dd className="num" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+                {deviceOf[cur.id]
+                  ? <Link to={`/admin/devices?id=${encodeURIComponent(deviceOf[cur.id].id)}`}>{deviceOf[cur.id].id} · {DEVICE_STATES[deviceState(deviceOf[cur.id])][0]}</Link>
+                  : pairButton(cur)}
+              </dd>
+              {booking(cur.current_reservation) && <><dt className="muted">En cours</dt><dd style={{ margin: 0 }}>{booking(cur.current_reservation)}</dd></>}
+            </dl>
+          ) : tab === 'box' ? (deviceOf[cur.id]
+            ? <div className="box-flat"><BoxPanel key={deviceOf[cur.id].id} deviceId={deviceOf[cur.id].id} device={deviceOf[cur.id]} onChanged={refresh} /></div>
+            : (
+              <div className="fade" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '16px 20px 20px', fontSize: 13 }}>
+                <b style={{ fontSize: 14, fontWeight: 500 }}>Pas de boîtier</b>
+                {!!free.length && (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <select className="input" aria-label="Boîtier à associer" value={chosen} onChange={(e) => setPick(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
+                      {boxOptions(free)}
+                    </select>
+                    <Button busy={busy} onClick={() => attach(chosen, cur.id)}>Associer</Button>
+                  </div>
+                )}
+                <span className="muted">Scannez l’étiquette du boîtier</span>
+              </div>
+            )) : <History key={cur.id} space={cur} />}
+        </div>
+      </aside>
+    </div>
   )
 
   return (
     <>
       {header}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-        <Seg role="group" aria-label="Type d’espace">
-          {[['meeting_room', 'Salles de réunion'], ['individual_booth', 'Bulles individuelles']].map(([t, label]) => (
-            <button key={t} type="button" aria-pressed={type === t} onClick={() => { setType(t); setSelId(null) }}>
-              {label} <span className="num" style={{ color: '#8A94A3', marginLeft: 2 }}>{spaces.filter((s) => s.type === t).length}</span>
-            </button>
-          ))}
-        </Seg>
-        <div style={{ position: 'relative', marginLeft: 'auto', maxWidth: '100%' }}>
-          <Icon d={ICONS.search} style={{ position: 'absolute', left: 10, top: 10, color: '#8A94A3' }} />
-          <input className="input" type="search" placeholder="Rechercher" aria-label="Rechercher un espace" value={q}
-            onChange={(e) => setQ(e.target.value)} style={{ width: 220, maxWidth: '100%', paddingLeft: 34 }} />
+      <div role="tablist" aria-label="Salles et bulles" style={tabBar(22)}>
+        {[['add', 'Ajouter un espace'], ['edit', 'Modifier et régler']].map(([k, label]) => (
+          <button key={k} type="button" role="tab" id={`page-${k}`} aria-selected={pageTab === k} aria-controls="page-panel"
+            onClick={() => setPageTab(k)} style={{ ...tabStyle(pageTab === k), fontSize: 14 }}>
+            {label}{k === 'edit' && <span className="num" style={{ color: '#8A94A3', marginLeft: 6 }}>{spaces.length}</span>}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id="page-panel" aria-labelledby={`page-${pageTab}`} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {pageTab === 'add' ? (
+          <AddTab spaces={spaces} free={free} device={inst && !inst.space_id ? device : ''} deviceOf={deviceOf} settings={data.settings} known={known}
+            busy={busy} onAttach={attach} onSaved={land} />
+        ) : waiting ? <Loader label="Chargement de l’espace" /> : (
+          <>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+              <Seg role="group" aria-label="Type d’espace">
+                {[['meeting_room', 'Salles de réunion'], ['individual_booth', 'Bulles individuelles']].map(([t, label]) => (
+                  <button key={t} type="button" aria-pressed={type === t} onClick={() => { setType(t); setSelId(null) }}>
+                    {label} <span className="num" style={{ color: '#8A94A3', marginLeft: 2 }}>{spaces.filter((s) => s.type === t).length}</span>
+                  </button>
+                ))}
+              </Seg>
+              <div style={{ position: 'relative', marginLeft: 'auto', maxWidth: '100%' }}>
+                <Icon d={ICONS.search} style={{ position: 'absolute', left: 10, top: 10, color: '#8A94A3' }} />
+                <input className="input" type="search" placeholder="Rechercher" aria-label="Rechercher un espace" value={q}
+                  onChange={(e) => setQ(e.target.value)} style={{ width: 220, maxWidth: '100%', paddingLeft: 34 }} />
+              </div>
+            </div>
+            {edit}
+          </>
+        )}
+      </div>
+      {drawer}
+    </>
+  )
+}
+
+// « Ajouter un espace »: a new space or a box-less existing one, the box column beside it.
+function AddTab({ spaces, free, device, deviceOf, settings, known, busy, onAttach, onSaved }) {
+  const [boxPick, setBox] = useState(device)
+  const box = free.some((i) => i.device_id === boxPick) ? boxPick : '' // a box attached meanwhile drops out
+  const [mode, setMode] = useState('new')
+  const [target, setTarget] = useState(null)
+  return (
+    <div className="cols" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
+        {box && (
+          <Seg role="group" aria-label="Où installer le boîtier" style={{ alignSelf: 'flex-start' }}>
+            {[['new', 'Nouvel espace'], ['existing', 'Espace existant']].map(([m, label]) => (
+              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{label}</button>
+            ))}
+          </Seg>
+        )}
+        {box && mode === 'existing' && (
+          <section className="card rows" aria-labelledby="att-h">
+            <div style={{ padding: '18px 16px 14px' }}>
+              <h2 id="att-h" style={{ fontSize: 17 }}>Associer à un espace existant</h2>
+              <span className="muted" style={{ fontSize: 13 }}>Le boîtier {box} rejoint l’espace choisi.</span>
+            </div>
+            <div role="radiogroup" aria-labelledby="att-h">
+              {[...spaces].sort(byName).map((s) => {
+                const taken = !!deviceOf[s.id] // no direct replacement: OptiSpace detaches the old box first
+                return (
+                  <label key={s.id} className="hl" aria-disabled={taken || undefined}
+                    style={{ gridTemplateColumns: '18px minmax(0, 1fr)', cursor: taken ? 'default' : 'pointer', color: taken ? '#8A94A3' : undefined }}>
+                    <input type="radio" name="att-space" disabled={taken} checked={target === s.id} onChange={() => setTarget(s.id)} style={{ width: 18, height: 18, margin: 0 }} />
+                    <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.4 }}>
+                      <span style={{ fontWeight: 500 }}>{s.name}</span>
+                      <span style={{ fontSize: 12, color: '#8A94A3' }}>{s.code} · {floorLabel(s.floor)} · {SPACE_TYPES[s.type]}</span>
+                      {taken && <span style={{ fontSize: 12 }}>Boîtier encore associé : à détacher par OptiSpace</span>}
+                    </span>
+                  </label>
+                )
+              })}
+              {!spaces.length && <p className="muted hl" style={{ margin: 0 }}>Aucun espace pour l’instant.</p>}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '14px 16px', borderTop: '1px solid #EEF1F5' }}>
+              <Button variant="p" disabled={!target} busy={busy} onClick={() => onAttach(box, target)}>Associer le boîtier</Button>
+            </div>
+          </section>
+        )}
+        {/* Hidden, not unmounted: switching mode or box keeps what the FM typed. */}
+        <div hidden={!!box && mode === 'existing'}>
+          <SpaceForm space={{ type: 'meeting_room' }} settings={settings} known={known} embedded submitLabel="Enregistrer l’espace" onSaved={(s) => onSaved(s, !!box)}
+            saveRequest={box ? (b) => api.post(`/installations/${encodeURIComponent(box)}/space`, b) : undefined} />
         </div>
       </div>
-
-      {!ofType.length ? (
-        <EmptyState title="Aucun espace de ce type" actions={<Button variant="p" onClick={() => setForm({ type })}>Ajouter un espace</Button>}>
-          Les espaces créés ici apparaissent dans la recherche des employés.
-        </EmptyState>
-      ) : (
-        <div className="cols" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 360px)', gap: 16, alignItems: 'start' }}>
-          <section className="card" aria-label="Espaces" style={{ overflow: 'hidden' }}>
-            <div style={{ overflowX: 'auto' }}>
-              <table className="tbl tbl-stack">
-                <thead><tr><th style={{ paddingLeft: 20 }}>Espace</th><th>Capacité</th><th>Durées</th><th>Boîtier</th><th>Statut</th></tr></thead>
-                <tbody>
-                  {rows.map((s) => {
-                    const device = deviceOf[s.id]
-                    return (
-                      <tr key={s.id} className="row" aria-selected={s.id === cur.id} onClick={() => select(s.id)}>
-                        <td style={{ paddingLeft: 20 }}>
-                          <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.35 }}>
-                            <button type="button" className="link" style={{ fontSize: 14, fontWeight: 500, color: '#0E1726', textAlign: 'left' }}>{s.name}</button>
-                            <span className="muted" style={{ fontSize: 12 }}>{s.code} · {floorLabel(s.floor)}</span>
-                          </span>
-                        </td>
-                        <td className="num" data-l="Capacité">{s.capacity}</td>
-                        <td className="num muted" data-l="Durées" style={{ fontSize: 13 }}>{durations(s)}</td>
-                        <td data-l={device && 'Boîtier'}>{device ? <span style={{ fontSize: 13, color: deviceText(device)[1] }}>{deviceText(device)[0]}</span> : pairButton(s)}</td>
-                        <td>
-                          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            {status(s, device)}
-                            {booking(s.current_reservation) && <span className="muted" style={{ fontSize: 12 }}>{booking(s.current_reservation)}</span>}
-                          </span>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {!rows.length && <p className="muted" style={{ margin: 0, padding: '28px 20px', textAlign: 'center' }}>Aucun espace ne correspond à « {q.trim()} ».</p>}
-          </section>
-
-          <aside ref={aside} className="card fade" key={cur.id} aria-labelledby="sp-h" style={{ overflow: 'hidden', position: 'sticky', top: 20 }}>
-            <div style={{ padding: '18px 20px 0', display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span className="lbl">{SPACE_TYPES[cur.type]}</span>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <h2 id="sp-h" style={{ fontSize: 18 }}>{cur.name}</h2>
-                <Button onClick={() => setForm(cur)} aria-label={`Modifier ${cur.name}`}>Modifier</Button>
-              </div>
-              <span style={{ marginTop: 4 }}>{status(cur, deviceOf[cur.id])}</span>
-            </div>
-            <div role="tablist" aria-label="Fiche" style={{ display: 'flex', gap: 18, padding: '0 20px', marginTop: 14, borderBottom: '1px solid #E4E8EE' }}>
-              {[['details', 'Détails'], ['history', 'Historique']].map(([k, label]) => (
-                <button key={k} type="button" role="tab" id={`tab-${k}`} aria-selected={tab === k} aria-controls="sp-panel"
-                  onClick={() => setTab(k)} style={tabStyle(tab === k)}>{label}</button>
-              ))}
-            </div>
-            <div role="tabpanel" id="sp-panel" aria-labelledby={`tab-${tab}`}>
-              {tab === 'details' ? (
-                <dl className="fade" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 110px) minmax(0, 1fr)', gap: '10px 12px', margin: 0, padding: '16px 20px 20px', fontSize: 13 }}>
-                  <dt className="muted">Description</dt><dd style={{ margin: 0 }}>{cur.description || 'Aucune'}</dd>
-                  <dt className="muted">Étage</dt><dd style={{ margin: 0 }}>{floorLabel(cur.floor)}</dd>
-                  <dt className="muted">Capacité</dt><dd className="num" style={{ margin: 0 }}>{cur.capacity}</dd>
-                  <dt className="muted">Équipements</dt><dd style={{ margin: 0 }}>{cur.equipment?.join(', ') || 'Aucun'}</dd>
-                  <dt className="muted">Durées</dt><dd className="num" style={{ margin: 0 }}>{durations(cur)}</dd>
-                  <dt className="muted">Boîtier</dt>
-                  <dd className="num" style={{ margin: 0, overflowWrap: 'anywhere' }}>
-                    {deviceOf[cur.id]
-                      ? <Link to={`/admin/devices?id=${encodeURIComponent(deviceOf[cur.id].id)}`}>{deviceOf[cur.id].id} · {deviceText(deviceOf[cur.id])[0]}</Link>
-                      : pairButton(cur)}
-                  </dd>
-                  {booking(cur.current_reservation) && <><dt className="muted">En cours</dt><dd style={{ margin: 0 }}>{booking(cur.current_reservation)}</dd></>}
-                </dl>
-              ) : <History key={cur.id} space={cur} />}
-            </div>
-          </aside>
-        </div>
-      )}
-      {drawer}
-      {/* Assigning a device is reserved to OptiSpace staff, so this explains the way instead of doing it. */}
-      <ConfirmDialog open={!!pair} title={`Associer un boîtier à ${pair?.name ?? ''}`} confirmLabel="Voir les boîtiers" cancelLabel="Fermer"
-        onConfirm={() => navigate('/admin/devices')} onCancel={() => setPair(null)}>
-        L’équipe OptiSpace associe le boîtier à l’espace lors de l’installation. Il apparaît ensuite dans Boîtiers, où vous le descellez pour qu’il mesure la présence.
-      </ConfirmDialog>
-    </>
+      <div className="card box-flat" style={{ overflow: 'hidden' }}>
+        <section className="installation-pad">
+          <label className="field"><span className="lbl">Boîtier de cette salle</span>
+            <select className="input" value={box} onChange={(e) => { setBox(e.target.value); setTarget(null) }} style={{ width: '100%' }}>
+              {boxOptions(free)}
+              <option value="">Aucun pour l’instant</option>
+            </select>
+          </label>
+          {!box && <p className="muted" style={{ margin: '10px 0 0', fontSize: 13 }}>Associez-le plus tard depuis la fiche de l’espace, onglet Boîtier.</p>}
+        </section>
+        {box && <BoxPanel key={box} deviceId={box} pending />}
+      </div>
+    </div>
   )
 }
 
@@ -317,7 +445,7 @@ function History({ space }) {
 }
 
 // Create/edit drawer. f.min/max_duration_min hold the overrides sent: null follows the type's default (Paramètres).
-export function SpaceForm({ space, settings, known, onClose, onSaved, embedded = false, saveRequest }) {
+export function SpaceForm({ space, settings, known, onClose, onSaved, embedded = false, saveRequest, submitLabel = 'Enregistrer' }) {
   const ref = useRef(null)
   const fileRef = useRef(null)
   const [analysing, setAnalysing] = useState(false)
@@ -338,6 +466,7 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
   useEffect(() => { alive.current = true; if (!embedded && !ref.current.open) ref.current.showModal(); return () => { alive.current = false } }, [])
 
   const [dMin, dMax] = TYPE_KEYS[f.type].map((k) => settings[k])
+  const [mMin, mMax] = TYPE_KEYS.meeting_room.map((k) => settings[k])
   const [min, max] = [f.min_duration_min ?? dMin, f.max_duration_min ?? dMax]
   const custom = f.min_duration_min != null || f.max_duration_min != null
 
@@ -400,27 +529,39 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
           {!embedded && <button type="button" className="btn btn-g icon-btn" style={{ width: 32, height: 32 }} aria-label="Fermer" onClick={close}><Icon d={ICONS.close} /></button>}
         </div>
         <div className="drawer-b">
-          {isNew && <div className="field">
+          {isNew && <div className="photo-card">
             <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={fromPhoto} />
-            <Button onClick={() => fileRef.current.click()} disabled={analysing} style={{ alignSelf: 'flex-start' }}>
-              {analysing ? 'Analyse de la photo…' : 'Remplir depuis une photo'}
-            </Button>
-            <span className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>Évitez les personnes dans le cadre : la photo est envoyée à Anthropic et n’est pas conservée.</span>
+            <svg viewBox="0 0 88 64" width="88" height="64" role="img" aria-label="Salle de réunion illustrée">
+              <rect x="6" y="6" width="76" height="52" rx="6" fill="#C2D5FA" />
+              <rect x="22" y="30" width="44" height="10" rx="3" fill="#1E56D6" />
+              <path d="M28 40v10M60 40v10" stroke="#0E1726" strokeWidth="2.5" strokeLinecap="round" />
+              <path d="M30 22h6M42 22h6M54 22h6" stroke="#0E1726" strokeWidth="2.5" strokeLinecap="round" />
+            </svg>
+            <div>
+              <small>Moins de saisie</small>
+              <h3>Commencez par une photo.</h3>
+              <p>Capacité, équipements et description proposés à partir de la salle.</p>
+              <Button onClick={() => fileRef.current.click()} disabled={analysing}>{analysing ? 'Analyse de la photo…' : 'Prendre une photo'}</Button>
+              <p className="fine">Évitez les personnes dans le cadre : la photo est envoyée à Anthropic et n’est pas conservée.</p>
+            </div>
           </div>}
           {aiNote && <span role="status" style={{ fontSize: 13, lineHeight: 1.45, color: '#B45309' }}>Proposé par l’IA à partir de la photo : vérifiez avant d’enregistrer.</span>}
           <label className="field"><span className="lbl">Nom</span>
             <input className="input" value={f.name} maxLength={80} placeholder="Ex. Cervin" aria-invalid={err && !f.name.trim() ? true : undefined}
               onChange={(e) => set({ name: e.target.value })} style={{ width: '100%', borderColor: err && !f.name.trim() ? '#D63F45' : undefined }} />
           </label>
-          <div className="pair">
-            <div className="field" role="group" aria-labelledby="sf-type">
-              <span className="lbl" id="sf-type">Type</span>
-              <Seg style={{ alignSelf: 'flex-start' }}>
-                {Object.entries(SPACE_TYPES).map(([t, label]) => (
-                  <button key={t} type="button" aria-pressed={f.type === t} onClick={() => set({ type: t })}>{label}</button>
-                ))}
-              </Seg>
+          <div className="field" role="group" aria-labelledby="sf-type">
+            <span className="lbl" id="sf-type">Type</span>
+            <div className="type-btns">
+              {[['meeting_room', 'Salle de réunion', `Plusieurs personnes, durée par défaut ${fmtDuration(mMin)} à ${fmtDuration(mMax)}`],
+                ['individual_booth', 'Bulle individuelle', 'Une personne, appels et travail au calme']].map(([t, label, hint]) => (
+                <button key={t} type="button" aria-pressed={f.type === t} onClick={() => set({ type: t })}>
+                  <b>{label}</b><small>{hint}</small>
+                </button>
+              ))}
             </div>
+          </div>
+          <div className="pair">
             <label className="field"><span className="lbl">Capacité</span>
               <input className="input num" type="number" min={1} step={1} required value={f.capacity}
                 onChange={(e) => set({ capacity: e.target.value })} style={{ width: '100%' }} />
@@ -430,14 +571,14 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
                 {[...new Set([...FLOORS, f.floor])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{floorLabel(n)}</option>)}
               </select>
             </label>
-            <div className="field">
-              <span className="lbl">Statut</span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 10, height: 36 }}>
-                <button type="button" role="switch" className="tog" aria-checked={f.is_active} aria-label="Espace actif"
-                  style={{ background: f.is_active ? '#1E56D6' : '#C9D0DA' }} onClick={() => set({ is_active: !f.is_active })}><span /></button>
-                <span style={{ fontWeight: 500 }}>{f.is_active ? 'Actif' : 'Hors service'}</span>
-              </span>
-            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 38 }}>
+            <button type="button" role="switch" className="tog" aria-checked={f.is_active} aria-label="Ouvert à la réservation"
+              style={{ background: f.is_active ? '#1E56D6' : '#C9D0DA', flex: 'none' }} onClick={() => set({ is_active: !f.is_active })}><span /></button>
+            <span style={{ display: 'flex', flexDirection: 'column', cursor: 'pointer', flex: 1, minHeight: 38, justifyContent: 'center' }} onClick={() => set({ is_active: !f.is_active })}>
+              <span style={{ fontWeight: 500 }}>Ouvert à la réservation</span>
+              <span className="muted" style={{ fontSize: 12 }}>Décochez pour fermer la salle sans la supprimer.</span>
+            </span>
           </div>
           {!f.is_active && <span className="muted" style={{ fontSize: 12, lineHeight: 1.45, marginTop: -6 }}>Un espace hors service n’apparaît plus dans la recherche et n’accepte plus de réservation. Les réservations existantes sont conservées.</span>}
           <label className="field"><span className="lbl">Description</span>
@@ -483,7 +624,7 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
         </div>
         <div className="drawer-f">
           {!embedded && <Button onClick={close}>Annuler</Button>}
-          <Button variant="p" type="submit" busy={busy}>Enregistrer</Button>
+          <Button variant="p" type="submit" busy={busy}>{submitLabel}</Button>
         </div>
       </form>
     </Frame>

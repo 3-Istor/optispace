@@ -1,11 +1,13 @@
 """Real HTTP/DB lifecycle: tenant access, leases, replay, confirmation, and secret handling."""
 from datetime import timedelta
 import json
+from uuid import UUID
 
 from cryptography.fernet import Fernet
 import pytest
 from sqlalchemy import select
 
+from app import clock
 from app.models import Device, Space
 from app.models.device_installation import DeviceCommand, DeviceInstallation
 from app.services.installation import invalidate
@@ -253,3 +255,71 @@ def test_bad_scan_does_not_invalidate_radar_and_rejects_unbounded_results(client
     poll({'command_id':cmd['id'],'ok':False,'error_code':'WIFI_SCAN_FAILED'})
     assert client.post(BASE+'/commands', json={'kind':'set_range','moving_max_gate':6,
         'stationary_max_gate':5,'expected_revision':123,'expected_gate_cm':75}).status_code == 201
+
+
+def _space(client, name='Atlas'):
+    return client.post('/api/v1/spaces', json={'name': name, 'type': 'meeting_room', 'capacity': 6}).json()
+
+
+def test_attach_to_existing_space_keeps_token_and_seal(client, db, rig):
+    poll, _ = rig
+    space = _space(client)
+    r = client.post(BASE + '/attach', json={'space_id': space['id']})
+    assert r.status_code == 200 and r.json()['id'] == space['id']
+    assert client.get(BASE).json()['space_id'] == space['id']
+    assert client.get(BASE).json()['seal'] == 'sealed'
+    assert poll().status_code == 200  # token not revoked
+    assert client.post(BASE + '/attach', json={'space_id': space['id']}).json()['detail'] == 'DEVICE_ALREADY_ASSIGNED'
+
+
+def test_attach_refuses_space_with_box_other_company_and_roles(client, db, claims, rig):
+    space = _space(client)
+    db.add(Device(id='esp32-00000000000B', space_id=UUID(space['id'])))
+    db.commit()
+    r = client.post(BASE + '/attach', json={'space_id': space['id']})
+    assert (r.status_code, r.json()['detail']) == (409, 'SPACE_HAS_DEVICE')
+    claims['organization'] = ['demo-b']
+    other = _space(client, 'Other')
+    claims['organization'] = ['demo-a']
+    r = client.post(BASE + '/attach', json={'space_id': other['id']})
+    assert (r.status_code, r.json()['detail']) == (404, 'SPACE_NOT_FOUND')
+    claims['organization'] = ['demo-b']
+    r = client.post(BASE + '/attach', json={'space_id': other['id']})
+    assert (r.status_code, r.json()['detail']) == (404, 'DEVICE_NOT_FOUND')
+    claims['organization'] = ['demo-a']
+    for groups in ([], ['project-members']):
+        claims['groups'] = groups
+        assert client.post(BASE + '/attach', json={'space_id': space['id']}).status_code == 403
+
+
+def test_attach_race_on_unique_space_is_409(client, db, rig, monkeypatch):
+    space = _space(client)
+    db.add(Device(id='esp32-00000000000B', space_id=UUID(space['id'])))
+    db.commit()
+    # The pre-check misses a concurrent attach: the unique constraint must still answer 409, not 500.
+    monkeypatch.setattr('app.services.installation._space_has_device', lambda db, space_id: False)
+    r = client.post(BASE + '/attach', json={'space_id': space['id']})
+    assert (r.status_code, r.json()['detail']) == (409, 'SPACE_HAS_DEVICE')
+
+
+def test_installation_reports_telemetry_status_and_new_link(client, claims, db, rig):
+    assert client.get(BASE).json()['telemetry_online'] is False  # enroll backdates last_seen_at by 30 s
+    db.get(Device, ID).last_seen_at = clock.now()
+    db.commit()
+    assert client.get(BASE).json()['telemetry_online'] is True
+    claims['groups'] = ['project-members']
+    r = client.post('/api/v1/staff/device-installations', json={'device_id': ID, 'organization': 'demo-a'})
+    assert r.json()['installation_path'] == f'/admin/spaces?device={ID}'
+
+
+def test_box_detached_by_staff_is_not_attachable_by_the_old_company(client, claims, rig):
+    space = _space(client)
+    assert client.post(BASE + '/attach', json={'space_id': space['id']}).status_code == 200
+    claims['groups'] = ['project-members']
+    assert client.patch(f'/api/v1/devices/{ID}', json={'space_id': None}).status_code == 200
+    claims['groups'] = ['facility-managers']
+    other = _space(client, 'Other')
+    r = client.post(BASE + '/attach', json={'space_id': other['id']})
+    assert (r.status_code, r.json()['detail']) == (404, 'DEVICE_NOT_FOUND')
+    r = client.post(BASE + '/space', json={'name': 'New', 'type': 'meeting_room', 'capacity': 4})
+    assert (r.status_code, r.json()['detail']) == (404, 'DEVICE_NOT_FOUND')

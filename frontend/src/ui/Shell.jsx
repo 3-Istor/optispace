@@ -14,7 +14,7 @@ const EMPLOYEE_NAV = [
 // Facility managers also book (spec §2), hence the "Réservations" group.
 const FM_NAV = [
   ['Pilotage', [['/admin', 'Tableau de bord', ICONS.dashboard]]],
-  ['Espaces', [['/admin/spaces', 'Salles et bulles', ICONS.spaces], ['/admin/install', 'Installer une salle', ICONS.nfc], ['/admin/devices', 'Boîtiers', ICONS.device], ['/admin/settings', 'Paramètres', ICONS.settings]]],
+  ['Espaces', [['/admin/spaces', 'Salles et bulles', ICONS.spaces], ['/admin/devices', 'Boîtiers', ICONS.device], ['/admin/settings', 'Paramètres', ICONS.settings]]],
   ['Réservations', [['/', 'Réserver', ICONS.search], ['/reservations', 'Mes réservations', ICONS.calendar]]],
   ['Compte', [['/admin/profile', 'Profil', ICONS.profile]]],
 ]

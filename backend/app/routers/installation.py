@@ -9,7 +9,7 @@ from app.database import get_db
 from app.errors import DomainError
 from app.models import AppUser
 from app.models.device_installation import DeviceInstallation
-from app.schemas.installation import CommandIn, CommandOut, DeviceId, EnrollIn, InstallationOut, PollIn
+from app.schemas.installation import AttachIn, CommandIn, CommandOut, DeviceId, EnrollIn, InstallationOut, PollIn
 from app.schemas.spaces import SpaceIn, SpaceOut
 from app.security import require_fm, require_staff
 from app.services import installation as service
@@ -67,6 +67,12 @@ def command(device_id: DeviceId, body: CommandIn, user: AppUser = Depends(requir
 def create_space(device_id: DeviceId, body: SpaceIn, user: AppUser = Depends(require_fm), db: Session = Depends(get_db)):
     """FM may commission only an unassigned device explicitly enrolled for their company by staff."""
     space = service.create_space(db, device_id, user.organization, body)
+    return space_out(db, space, clock.now(), fm=True)
+
+
+@router.post("/installations/{device_id}/attach", response_model=SpaceOut)
+def attach(device_id: DeviceId, body: AttachIn, user: AppUser = Depends(require_fm), db: Session = Depends(get_db)):
+    space = service.attach(db, device_id, user.organization, body.space_id)
     return space_out(db, space, clock.now(), fm=True)
 
 
