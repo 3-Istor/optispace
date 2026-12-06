@@ -26,6 +26,11 @@ const ERRORS = {
   AI_UNAVAILABLE: 'L’assistant IA n’est pas configuré sur ce serveur.',
   AI_FAILED: 'L’assistant IA n’a pas pu répondre. Réessayez ou remplissez les critères.',
   AI_BUDGET_SPENT: 'L’assistant IA a atteint sa limite du jour. Remplissez les critères, ou réessayez demain.',
+  CONVERSATION_FULL: 'Cette conversation compte déjà 5 questions. Commencez une nouvelle conversation.',
+  CONVERSATION_NOT_FOUND: 'Cette conversation n’existe plus : les conversations sont conservées 90 jours.',
+  ASSISTANT_LIMIT_REACHED: 'Votre entreprise a posé ses 20 questions du jour à l’assistant. Réessayez demain.',
+  TIMEOUT: 'Le serveur met trop de temps à répondre. Réessayez dans un instant.',
+  HTTP_504: 'Le serveur met trop de temps à répondre. Réessayez dans un instant.',
   // api.js gives this code to a 422 whose detail is FastAPI's list of field errors.
   HTTP_422: 'Données invalides.',
   NETWORK: 'Pas de connexion. Réessayez dans quelques instants.',
@@ -33,6 +38,16 @@ const ERRORS = {
 
 // Text for an ApiError (or anything thrown); unknown codes get a generic message.
 export const errorText = (error) => ERRORS[error?.code] ?? 'Une erreur est survenue. Réessayez dans quelques instants.'
+
+// The dashboard assistant has no criteria form to fall back on.
+const ASSISTANT_ERRORS = {
+  AI_FAILED: 'L’assistant IA n’a pas pu répondre. Reformulez la question ou réessayez dans un instant.',
+  AI_BUDGET_SPENT: 'L’assistant IA a atteint sa limite du jour. Réessayez demain.',
+  // The backend usually still saves the turn: asking again would spend a second question.
+  TIMEOUT: 'La réponse peut encore arriver : regardez l’onglet Conversations avant de reposer la question.',
+  HTTP_504: 'La réponse peut encore arriver : regardez l’onglet Conversations avant de reposer la question.',
+}
+export const assistantErrorText = (error) => ASSISTANT_ERRORS[error?.code] ?? errorText(error)
 
 // Notification `params`: space_name, plus `at` (ABSENCE_WARNING release time, RELEASED time,
 // DEVICE_OFFLINE since) or space_type, start_at, end_at (SPACE_AVAILABLE); times are UTC ISO.

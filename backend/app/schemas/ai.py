@@ -1,6 +1,8 @@
-from typing import Annotated, Literal
+from datetime import datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 SpaceKind = Literal["meeting_room", "individual_booth"]
 
@@ -35,3 +37,43 @@ class Draft(BaseModel):
     capacity: int
     equipment: list[str]
     description: str
+
+
+class AskIn(BaseModel):
+    conversation_id: UUID | None = None
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class Source(BaseModel):
+    tool: str
+    period: Any = None  # absent for list_spaces
+    spaces: int
+
+
+class AskOut(BaseModel):
+    conversation_id: UUID
+    answer: str
+    sources: list[Source]
+    remaining: int
+
+
+class ConversationSummary(BaseModel):
+    id: UUID
+    first_question: str = Field(validation_alias="question")
+    created_at: datetime
+    turns: int
+    remaining: int
+
+
+class TurnOut(BaseModel):
+    question: str
+    answer: str
+    sources: list[Source]
+    created_at: datetime
+
+
+class ConversationOut(BaseModel):
+    id: UUID
+    created_at: datetime
+    remaining: int
+    turns: list[TurnOut]
