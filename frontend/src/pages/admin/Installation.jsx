@@ -180,15 +180,31 @@ function Radar({ device, stale, refresh }) {
 
 export function EnrollDevice() {
   const [id, setId] = useState(''), [organization, setOrganization] = useState(''), [result, setResult] = useState(null), [busy, setBusy] = useState(false)
+  const [companies, setCompanies] = useState(null)
+  // On failure companies stays null and the alias input below is the fallback.
+  useEffect(() => { api.get('/platform/overview').then(o => setCompanies(o.companies)).catch(() => {}) }, [])
   async function enroll(e) { e.preventDefault(); setBusy(true); setResult(null)
     try { setResult(await api.post('/staff/device-installations', { device_id: id, organization })) }
     catch (err) { toast(errorText(err), 'err') } finally { setBusy(false) }
   }
-  return <><PageHeader title="Préparer un boîtier NFC" /><form className="card installation-pad installation-stack" onSubmit={enroll}><p>Réservez le boîtier à une entreprise avant installation. Cette opération renouvelle son jeton de contrôle et annule les commandes en cours.</p>
+  async function copy(text, done) {
+    try { await navigator.clipboard.writeText(text); toast(done) } catch { toast('Copie impossible. Sélectionnez le texte à la main.', 'err') }
+  }
+  const link = result && `${location.origin}${result.installation_path}`
+  const pick = e => { setOrganization(e.target.value); setResult(null) }
+  return <><PageHeader title="Préparer un boîtier NFC" /><form className="card installation-pad installation-stack" onSubmit={enroll}><p>Prépare le boîtier pour une entreprise et génère le jeton à flasher dans son firmware. Une nouvelle préparation annule l’ancien jeton et les commandes en cours.</p>
     <label className="field">Identifiant du boîtier<input className="input" pattern="esp32-[0-9A-F]{12}" required value={id} onChange={e => { setId(e.target.value); setResult(null) }} placeholder="esp32-0123456789AB" /></label>
-    <label className="field">Alias Keycloak de l’entreprise<input className="input" pattern="[a-zA-Z0-9_-]+" maxLength={100} required value={organization} onChange={e => { setOrganization(e.target.value); setResult(null) }} placeholder="demo-a" /></label>
+    {companies?.length ? <label className="field">Entreprise<select className="input" required value={organization} onChange={pick}>
+      <option value="">Choisir une entreprise</option>{companies.map(c => <option key={c.organization} value={c.organization}>{c.name} ({c.organization})</option>)}</select></label>
+      : <label className="field">Alias Keycloak de l’entreprise<input className="input" pattern="[a-zA-Z0-9_-]+" maxLength={100} required value={organization} onChange={pick} placeholder="demo-a" /></label>}
     <Button variant="p" type="submit" busy={busy}>Préparer et générer un jeton</Button>
-    {result && <div className="installation-stack"><p>À provisionner dans CONTROL_TOKEN par canal privé. Ce jeton n’est affiché qu’une fois et ne doit pas figurer dans l’étiquette NFC.</p><label className="field">Jeton de contrôle<input className="input" type="password" readOnly value={result.control_token} autoComplete="off" onFocus={e => e.target.select()} /></label>
-      <Button onClick={() => setResult(null)}>Masquer et oublier le jeton</Button><p>Lien à écrire dans l’étiquette : <code>{location.origin}{result.installation_path}</code></p></div>}
+    {result && <><section className="installation-stack enroll-block"><h2>Pour le firmware · équipe OptiSpace uniquement</h2>
+      <p>À flasher dans CONTROL_TOKEN. Ne le transmettez pas à l’entreprise. Affiché une seule fois.</p>
+      <div className="enroll-copy"><input className="input" type="password" readOnly aria-label="Jeton de contrôle" value={result.control_token} autoComplete="off" onFocus={e => e.target.select()} />
+        <Button onClick={() => copy(result.control_token, 'Jeton copié.')}>Copier</Button></div>
+      <div className="actions"><Button onClick={() => setResult(null)}>Masquer et oublier le jeton</Button></div></section>
+      <section className="installation-stack enroll-block enroll-rule"><h2>Pour l’étiquette NFC</h2>
+        <p>Lien à écrire dans le tag, sans secret.</p>
+        <div className="enroll-copy"><code>{link}</code><Button onClick={() => copy(link, 'Lien copié.')}>Copier</Button></div></section></>}
   </form></>
 }
