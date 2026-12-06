@@ -13,7 +13,7 @@ import { PageHeader } from '../../ui/Shell.jsx'
 import { StatusBadge } from '../../ui/StatusBadge.jsx'
 import { Stepper } from '../../ui/Stepper.jsx'
 import { toast } from '../../ui/Toast.jsx'
-import { BoxPanel, BoxState } from './Installation.jsx'
+import { BoxControls, BoxPanel, BoxState } from './Installation.jsx'
 
 const load = async () => {
   const [spaces, devices, settings, installations] = await Promise.all([api.get('/spaces'), api.get('/devices'), api.get('/settings'), api.get('/installations')])
@@ -131,7 +131,7 @@ export function Spaces() {
   }
 
   const drawer = form && (
-    <SpaceForm space={form} settings={data.settings} known={known} onClose={() => setTimeout(() => setForm(null), EXIT_MS)}
+    <SpaceForm space={form} settings={data.settings} known={known} boxId={form.id && deviceOf[form.id]?.id} onClose={() => setTimeout(() => setForm(null), EXIT_MS)}
       onSaved={(s) => { setForm(null); setType(s.type); setSelId(s.id); refresh() }} />
   )
 
@@ -436,7 +436,7 @@ function History({ space }) {
 }
 
 // Create/edit drawer. f.min/max_duration_min hold the overrides sent: null follows the type's default (Paramètres).
-export function SpaceForm({ space, settings, known, onClose, onSaved, embedded = false, saveRequest, submitLabel = 'Enregistrer' }) {
+export function SpaceForm({ space, settings, known, onClose, onSaved, embedded = false, saveRequest, submitLabel = 'Enregistrer', boxId }) {
   const ref = useRef(null)
   const fileRef = useRef(null)
   const [analysing, setAnalysing] = useState(false)
@@ -513,7 +513,7 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
   const title = isNew ? 'Ajouter un espace' : 'Modifier l’espace'
   const Frame = embedded ? 'section' : 'dialog'
   return (
-    <Frame ref={ref} className={embedded ? "card installation-form" : "drawer drawer-wide"} aria-labelledby="sf-h" onClose={embedded ? undefined : onClose}>
+    <Frame ref={ref} className={embedded ? "card installation-form" : `drawer drawer-wide${boxId ? ' drawer-box' : ''}`} aria-labelledby="sf-h" onClose={embedded ? undefined : onClose}>
       <form className="drawer-form" onSubmit={save}>
         <div className="drawer-h">
           <h2 id="sf-h" style={{ fontSize: 17 }}>{title}</h2>
@@ -624,6 +624,14 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
           <Button variant="p" type="submit" busy={busy}>{submitLabel}</Button>
         </div>
       </form>
+      {/* Outside the form: the Wi-Fi dialog has its own form, and box settings apply at once, not on Enregistrer. */}
+      {boxId && !embedded && <aside className="drawer-side" aria-labelledby="sf-box-h">
+        <div className="drawer-h"><h2 id="sf-box-h" style={{ fontSize: 17 }}>Boîtier</h2><span className="num muted" style={{ fontSize: 13 }}>{boxId}</span></div>
+        <div className="drawer-side-b box-flat">
+          <p className="note">Ces réglages sont envoyés directement au boîtier.</p>
+          <BoxControls deviceId={boxId} />
+        </div>
+      </aside>}
     </Frame>
   )
 }

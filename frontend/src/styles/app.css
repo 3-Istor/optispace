@@ -335,7 +335,13 @@ dialog.voice{width:min(400px,calc(100% - 32px));padding:20px 20px 14px}
 }
 
 /* Space form drawer: wider, short fields two per row, one per row on phones */
-dialog.drawer-wide{width:600px}
+dialog.drawer-wide{width:720px}
+/* Edit drawer of a space with a box: form | box settings side by side, each scrolls on its own. */
+dialog.drawer-box{width:min(1180px,100%)}
+dialog.drawer-box[open]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);grid-template-rows:minmax(0,1fr)}
+.drawer-side{display:flex;flex-direction:column;height:100%;min-height:0;border-left:1px solid #E4E8EE}
+.drawer-side-b{flex:1;overflow:auto}
+@media (max-width:960px){dialog.drawer-box[open]{display:block;overflow:auto}dialog.drawer-box .drawer-form{height:auto}.drawer-side{height:auto;border-left:0;border-top:1px solid #E4E8EE}}
 .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:640px){dialog.drawer-wide{width:100%}.pair{grid-template-columns:minmax(0,1fr)}}
 
