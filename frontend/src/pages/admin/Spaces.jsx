@@ -531,17 +531,23 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
         <div className="drawer-b">
           {isNew && <div className="photo-card">
             <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={fromPhoto} />
-            <svg viewBox="0 0 88 64" width="88" height="64" role="img" aria-label="Salle de réunion illustrée">
-              <rect x="6" y="6" width="76" height="52" rx="6" fill="#C2D5FA" />
-              <rect x="22" y="30" width="44" height="10" rx="3" fill="#1E56D6" />
-              <path d="M28 40v10M60 40v10" stroke="#0E1726" strokeWidth="2.5" strokeLinecap="round" />
-              <path d="M30 22h6M42 22h6M54 22h6" stroke="#0E1726" strokeWidth="2.5" strokeLinecap="round" />
+            <svg className="photo-illu" viewBox="0 0 180 130" role="img" aria-label="Salle de réunion illustrée">
+              <rect x="2" y="2" width="176" height="126" rx="10" fill="#fff" />
+              <rect x="10" y="10" width="160" height="110" rx="5" fill="#DCE5EE" />
+              <rect x="10" y="88" width="160" height="32" fill="#B9C7D4" />
+              <g fill="#F4F8FB">{[20, 45, 70].flatMap((x) => [20, 41].map((y) => <rect key={`${x}-${y}`} x={x} y={y} width="22" height="18" rx="1" />))}</g>
+              <rect x="110" y="26" width="44" height="28" rx="3" fill="#3B4C66" />
+              <path d="M92 72h62l-6 8H98z" fill="#C2865A" />
+              <rect x="102" y="80" width="5" height="26" fill="#3F5068" /><rect x="141" y="80" width="5" height="26" fill="#3F5068" />
+              <rect x="88" y="88" width="12" height="7" rx="2" fill="#5A6B82" /><rect x="146" y="88" width="12" height="7" rx="2" fill="#5A6B82" />
+              <path d="M28 98c0-12 4-22 9-28M30 96c-6-8-10-12-14-13M34 92c4-8 9-11 13-11" stroke="#5E8C61" strokeWidth="3" fill="none" strokeLinecap="round" />
+              <path d="M24 98h16l-2 12H26z" fill="#F4F8FB" />
             </svg>
             <div>
-              <small>Moins de saisie</small>
+              <small><Icon d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" size={14} />Moins de saisie</small>
               <h3>Commencez par une photo.</h3>
               <p>Capacité, équipements et description proposés à partir de la salle.</p>
-              <Button onClick={() => fileRef.current.click()} disabled={analysing}>{analysing ? 'Analyse de la photo…' : 'Prendre une photo'}</Button>
+              <Button onClick={() => fileRef.current.click()} disabled={analysing}><Icon d="M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />{analysing ? 'Analyse de la photo…' : 'Prendre une photo'}</Button>
               <p className="fine">Évitez les personnes dans le cadre : la photo est envoyée à Anthropic et n’est pas conservée.</p>
             </div>
           </div>}
