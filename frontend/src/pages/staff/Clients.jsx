@@ -10,8 +10,8 @@ import { EmptyState } from '../../ui/EmptyState.jsx'
 import { Loader } from '../../ui/Loader.jsx'
 import { PageHeader } from '../../ui/Shell.jsx'
 import { toast } from '../../ui/Toast.jsx'
-import { ClientsTable, Legend, Panel, RiskBadge, Tile } from './charts.jsx'
-import { colorOf, DEVICE_COLORS, dayDiff, dayOf, eur, hours } from './series.js'
+import { ClientsTable, Legend, Panel, status, Tile } from './charts.jsx'
+import { colorOf, DEVICE_COLORS, dayDiff, dayOf, eur, eurUnit, hours } from './series.js'
 import './staff.css'
 
 const SHORT = new Intl.DateTimeFormat('fr-FR', { month: 'short', timeZone: 'UTC' })
@@ -23,11 +23,14 @@ const cents = (euros) => Math.round(Number(euros) * 100)
 
 export function Clients() {
   const org = useRoute().query.get('org')
-  return org ? <Company org={org} /> : <List />
+  return org ? <Company key={org} org={org} /> : <List />
 }
 
+// Stable identity: usePolling restarts on a new fn.
+const loadOverview = () => api.get('/platform/overview')
+
 function List() {
-  const { data, error } = usePolling(() => api.get('/platform/overview'), 30000)
+  const { data, error } = usePolling(loadOverview, 30000)
   const header = <PageHeader title="Clients" />
   if (!data) return <>{header}{error ? <EmptyState title="Chargement impossible">{errorText(error)}</EmptyState> : <Loader label="Chargement des clients" />}</>
   const colors = colorOf(data.companies)
@@ -180,7 +183,7 @@ function Periods({ company, onChange }) {
         {subs.map((s) => (
           <div key={s.id} className="hl sc-period num">
             <span>{dayOf(s.starts_on)} → {s.ends_on ? dayOf(s.ends_on) : 'en cours'}</span>
-            <span>{s.rooms}</span><span>{eur(s.room_price_cents)}</span><span>{eur(s.one_off_cents)}</span>
+            <span>{s.rooms}</span><span>{eurUnit(s.room_price_cents)}</span><span>{eur(s.one_off_cents)}</span>
             <span style={{ textAlign: 'right' }}>{s === last && <Button variant="g" className="danger" onClick={() => setConfirming(true)}>Supprimer</Button>}</span>
           </div>
         ))}
@@ -212,7 +215,6 @@ function Company({ org }) {
   if (!c) return <><PageHeader title="Client" crumb={crumb} />{error ? <EmptyState title="Chargement impossible">{errorText(error)}</EmptyState> : <Loader label="Chargement de la fiche" />}</>
 
   const subs = [...c.subscriptions].sort((a, b) => (a.starts_on < b.starts_on ? -1 : 1))
-  const now = subs.find((s) => !s.ends_on) ?? subs.at(-1)
   const months = lastMonths()
   const weeks = c.bookings_by_week
   const top = Math.max(1, ...weeks.map((w) => w.count))
@@ -233,8 +235,8 @@ function Company({ org }) {
         {c.complete && !editing && <Button variant="p" onClick={() => setEditing(true)}>Modifier la fiche</Button>}
       </PageHeader>
       <div className="stack" style={{ gap: 6, marginTop: -8 }}>
-        <span><RiskBadge level={c.risk.level} /></span>
-        {now && <span className="muted" style={{ fontSize: 13 }}>Formule {now.plan} · {now.rooms} salles · {eur(now.room_price_cents)} HT par salle et par mois</span>}
+        <span>{status(c)}</span>
+        {c.plan && <span className="muted" style={{ fontSize: 13 }}>Formule {c.plan} · {c.rooms} salles · {eurUnit(c.mrr_cents / c.rooms)} HT par salle et par mois</span>}
         {c.risk.reasons.map((r) => <span key={r} className="muted" style={{ fontSize: 13 }}>{r}</span>)}
       </div>
 

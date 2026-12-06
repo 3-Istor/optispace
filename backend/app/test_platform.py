@@ -133,6 +133,7 @@ def test_overview_lists_every_alias(client, db, staff):
     assert client.get("/api/v1/platform/companies/ghost-co").status_code == 200
     assert client.get("/api/v1/platform/companies/ghost-co/contacts").status_code == 200
     assert client.get("/api/v1/platform/companies/nobody").json() == {"detail": "COMPANY_NOT_FOUND"}
+    assert client.get("/api/v1/platform/companies/acme.fr").json() == {"detail": "COMPANY_NOT_FOUND"}
 
 
 def test_put_then_subscriptions_flow(client, staff):

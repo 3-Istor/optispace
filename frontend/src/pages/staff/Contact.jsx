@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { api } from '../../api.js'
 import { errorText } from '../../messages.js'
 import { Link, useRoute } from '../../router.jsx'
@@ -23,7 +24,8 @@ function seen(iso) {
 export function Contact() {
   const org = useRoute().query.get('org')
   const path = `/platform/companies/${encodeURIComponent(org ?? '')}`
-  const { data, error } = usePolling(() => (org ? Promise.all([api.get(path), api.get(`${path}/contacts`)]) : Promise.resolve(null)), 60000)
+  const load = useCallback(() => (org ? Promise.all([api.get(path), api.get(`${path}/contacts`)]) : Promise.resolve(null)), [org, path])
+  const { data, error } = usePolling(load, 60000)
   if (!org) return <><PageHeader title="Contact" /><EmptyState title="Aucune entreprise choisie"><Link to="/clients">Choisir un client</Link></EmptyState></>
 
   const name = data?.[0].name

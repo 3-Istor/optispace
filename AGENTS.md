@@ -12,7 +12,7 @@ A CNP app made from the FastAPI + React template: a FastAPI backend, a React
 ## Commands
 
 - First time: `make install` (backend venv in `backend/.venv`, frontend `node_modules`)
-- Check everything: `make check` (backend tests, then frontend build). Run it
+- Check everything: `make check` (backend tests, frontend unit tests, then frontend build). Run it
   before calling a task done, and show its output.
 - One test: `cd backend && .venv/bin/python -m pytest app/test_main.py::test_health_check -q`
 - Live evaluation of the FM assistant (real model calls, excluded by default with the `live` marker; after `make ai-key`):

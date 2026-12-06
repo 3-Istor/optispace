@@ -11,7 +11,7 @@ from app.services import platform
 
 router = APIRouter(prefix="/platform", tags=["platform"], dependencies=[Depends(require_staff)])
 
-Org = Path(pattern=r"^[a-zA-Z0-9_-]+$", max_length=100)
+Org = Path(pattern=r"^[a-zA-Z0-9._-]+$", max_length=100)
 
 
 @router.get("/overview", response_model=Overview)

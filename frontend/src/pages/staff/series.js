@@ -1,6 +1,9 @@
 // Pure helpers of the staff charts: money, hours and the fixed client colours.
 const EUR = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 })
 export const eur = (cents) => `${EUR.format(cents / 100)} €`
+// Unit prices keep their cents (39,50 €); totals stay whole euros.
+const EUR_UNIT = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+export const eurUnit = (cents) => `${EUR_UNIT.format(cents / 100)} €`
 export const hours = (min) => `${Math.round(min / 60)} h`
 
 const DAY = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
