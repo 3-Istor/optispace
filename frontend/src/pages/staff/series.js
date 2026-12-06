@@ -4,6 +4,13 @@ export const eur = (cents) => `${EUR.format(cents / 100)} €`
 // Unit prices keep their cents (39,50 €); totals stay whole euros.
 const EUR_UNIT = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 export const eurUnit = (cents) => `${EUR_UNIT.format(cents / 100)} €`
+// Top tick of a count axis: smallest of 4, 5, 10, 20, 50, 100, 200... that is >= max.
+export function niceTop(max) {
+  for (const n of [4, 5]) if (max <= n) return n
+  for (let p = 10; ; p *= 10) for (const m of [1, 2, 5]) if (max <= m * p) return m * p
+}
+const ONE = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+export const fr1 = (n) => ONE.format(n)
 export const hours = (min) => `${Math.round(min / 60)} h`
 
 const DAY = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })

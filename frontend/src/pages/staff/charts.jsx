@@ -1,6 +1,6 @@
 import { Link } from '../../router.jsx'
 import { Icon, ICONS } from '../../ui/Icon.jsx'
-import { dayOf, eur } from './series.js'
+import { dayOf, eur, fr1, niceTop } from './series.js'
 
 // Flex-div charts, no library. Every mark carries a title tooltip; colours come from series.js.
 export const Legend = ({ items }) => (
@@ -57,6 +57,33 @@ export function Columns({ items, format }) {
           <span>{i.label}</span>
         </div>
       ))}
+    </div>
+  )
+}
+
+// Weekly counts: 3 ticks, gridlines, dashed average, max value above its bar, tooltip on hover/focus/tap (CSS, see .sc-wk-b).
+export function WeekBars({ weeks, label }) {
+  const counts = weeks.map((w) => w.count)
+  const max = Math.max(0, ...counts)
+  const top = niceTop(max)
+  const avg = counts.reduce((n, c) => n + c, 0) / Math.max(1, counts.length)
+  const tip = (w) => `Semaine du ${label(w.week_start)} : ${w.count} réservation${w.count === 1 ? '' : 's'}`
+  const peak = counts.indexOf(max)
+  return (
+    <div className="sc-wk">
+      <div className="sc-y num" aria-hidden="true"><span>{top}</span><span>{top / 2}</span><span>0</span></div>
+      <div className="sc-wk-plot">
+        <i className="g" style={{ bottom: '50%' }} /><i className="g" style={{ bottom: '100%' }} />
+        {weeks.map((w, k) => (
+          <div key={w.week_start} className="sc-wk-b" tabIndex={0} data-tip={tip(w)} aria-label={tip(w)}>
+            <i className={w.count ? '' : 'zero'} style={w.count ? { height: `${(w.count / top) * 100}%` } : undefined}>
+              {k === peak && max > 0 && <b className="num">{max}</b>}
+            </i>
+          </div>
+        ))}
+        {/* Label on the side away from the highest bar so it never covers that bar's value. */}
+        <p className={`sc-wk-avg ${peak < weeks.length / 2 ? 'r' : ''}`} style={{ bottom: `${(avg / top) * 100}%` }}><span className="num">moyenne {fr1(avg)}</span></p>
+      </div>
     </div>
   )
 }
