@@ -19,13 +19,13 @@ const GET = {
   outlook: <ol className="how">
     <li>Ouvrez <b>Outlook sur le web</b>, puis le <b>Calendrier</b>.</li>
     <li><K>⚙ Paramètres</K> › <b>Calendrier</b> › <b>Calendriers partagés</b>.</li>
-    <li>Sous <b>Publier un calendrier</b> : choisissez votre calendrier et <b>Peut afficher quand je suis occupé</b>, puis <b>Publier</b>.</li>
+    <li>Sous <b>Publier un calendrier</b> : choisissez votre calendrier et l’autorisation <b>Peut afficher quand je suis occupé(e)</b>, puis <b>Publier</b>. Le lien ne montre alors que vos heures occupées.</li>
     <li>Copiez le lien <b>ICS</b>.</li>
   </ol>,
   google: <><ol className="how">
     <li>Ouvrez <b>Google Agenda</b> sur ordinateur.</li>
     <li><K>⚙ Paramètres</K> › à gauche, sous <b>Paramètres de mes agendas</b>, cliquez sur votre agenda.</li>
-    <li>Section <b>Intégrer l’agenda</b> : copiez l’<b>Adresse secrète au format iCal</b>.</li>
+    <li>Section <b>Intégrer l’agenda</b> : copiez l’<b>Adresse secrète au format iCal</b>. Elle donne accès à tout votre agenda : OptiSpace la garde chiffrée et n’en lit que vos heures occupées. Pour couper l’accès : <b>Réinitialiser</b> l’adresse secrète dans Google Agenda.</li>
   </ol><p className="cal-warn">Ne prenez pas l’« adresse publique » : elle ne marche que si l’agenda est public.</p></>,
   apple: <><ol className="how">
     <li>Sur <b>iCloud.com</b> ou dans <b>Calendrier</b> sur Mac, ouvrez le partage de votre calendrier (icône à côté de son nom).</li>
@@ -175,7 +175,7 @@ function Wizard({ me, onClose, refresh }) {
         {s === 3 && <>
           <p className="cal-q">C’est relié</p>
           <ul className="cal-done">
-            {want.in && check?.n !== undefined && <li>Votre agenda s’affiche en pointillés gris dans la vue semaine et sur la frise des salles.</li>}
+            {want.in && check?.n !== undefined && <li>Votre agenda s’affiche en hachures dans la vue semaine et sur la frise des salles.</li>}
             {want.out && token && <li>Vos réservations arrivent dans l’agenda « OptiSpace ».</li>}
           </ul>
           <p className="muted" style={{ fontSize: 13, marginTop: 10 }}>Pour changer ou couper un lien : Profil › Agenda.</p>

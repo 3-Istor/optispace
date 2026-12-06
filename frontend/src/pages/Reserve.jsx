@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { errorText, floorLabel, SPACE_STATES, SPACE_TYPES } from '../messages.js'
 import { useRoute } from '../router.jsx'
-import { busySpans, ceilTime, fmtDuration, fmtLongDay, fmtTime, freeRanges, freeUntil, fromParis, nextFree, nextSlot, toParis } from '../time.js'
+import { BUSY_WINDOW, busySpans, ceilTime, fmtDuration, fmtLongDay, fmtTime, freeRanges, freeUntil, fromParis, inWindow, nextFree, nextSlot, overlapping, toParis } from '../time.js'
 import { usePolling } from '../usePolling.js'
 import { Button } from '../ui/Button.jsx'
 import { ConfirmDialog } from '../ui/ConfirmDialog.jsx'
@@ -63,13 +63,17 @@ export function Reserve({ me }) {
   const endAt = startAt && new Date(+start + c.dur * 60000).toISOString()
   const eqKey = c.eq.join('|')
   const linked = !!me?.calendar?.source_linked
-  const [mine, setMine] = useState([]) // the user's own busy spans on the chosen day
+  // The user's busy spans over 8 days from weekFrom (null while loading), fetched again only when the day leaves them.
+  const day0 = c.date ? +fromParis(c.date, '00:00') : NaN
+  const [weekFrom, setWeekFrom] = useState(day0)
+  if (day0 >= 0 && !inWindow(weekFrom, day0)) setWeekFrom(day0)
+  const [mine, setMine] = useState(null)
   useEffect(() => {
     let live = true
-    setMine([])
-    if (linked && c.date) fetchBusy(fromParis(c.date, '00:00'), +fromParis(c.date, '00:00') + 24 * HOUR).then((r) => live && setMine(r))
+    setMine(null)
+    if (linked && weekFrom >= 0) fetchBusy(weekFrom, weekFrom + BUSY_WINDOW).then((r) => live && setMine(r))
     return () => { live = false }
-  }, [linked, c.date])
+  }, [linked, weekFrom])
 
   const load = useCallback(async () => {
     if (!startAt) return null
@@ -187,11 +191,12 @@ export function Reserve({ me }) {
     const end = +start + c.dur * 60000
     const win = dayWindow(c.date, +start, end)
     const pick = (t) => set({ time: toParis(new Date(t)).time })
+    const clash = overlapping(mine ?? [], +start, end) // a hint only: booking stays allowed
     // Strip on wide screens, chips on phones (CSS picks one); both offer only starts where the duration fits.
     const day = (s, spans) => {
       const ranges = freeRanges(spans, Math.max(win[0], Date.now()), win[1], c.dur * 60000)
       return <>
-        <Strip spans={spans} mine={mine} ranges={ranges} win={win} start={+start} end={end} onPick={pick} />
+        <Strip spans={spans} mine={mine ?? []} loading={linked && !mine} ranges={ranges} win={win} start={+start} end={end} onPick={pick} />
         <Slots ranges={ranges} start={+start} end={end} onPick={pick} />
       </>
     }
@@ -264,6 +269,8 @@ export function Reserve({ me }) {
                   {mine
                     ? <span className="st" style={{ whiteSpace: 'normal' }}>Réservée pour vous, de {fmtTime(startAt)} à {fmtTime(endAt)}</span>
                     : <StatusBadge state={state}>Libre jusqu’à {until ? fmtTime(until) : 'la fin de journée'}{live}</StatusBadge>}
+                  {clash && <span className="tag warn"style={{ alignSelf: 'flex-start', whiteSpace: 'normal' }}>
+                    Votre créneau chevauche votre agenda ({fmtTime(clash[0])} – {fmtTime(clash[1])})</span>}
                   {day(s, spans)}
                 </div>
                 <span className="room-acts">
@@ -357,7 +364,7 @@ export function Reserve({ me }) {
         </div>
       </section>
 
-      {linked && <p className="muted cal-lg"><i />Pointillés : vous êtes occupé (votre agenda)</p>}
+      {linked && <p className="muted cal-lg"><i />Mon agenda : occupé</p>}
       <section aria-label="Résultats" className="stack">{results}</section>
 
       {week && startAt && (

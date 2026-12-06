@@ -1,6 +1,6 @@
 // npm test: Europe/Paris <-> UTC conversions and 5-minute slots.
 import assert from 'node:assert/strict'
-import { busySpans, ceilTime, fmtDelta, fmtDuration, fmtPeriod, fmtTime, freeRanges, freeUntil, fromParis, nextFree, nextSlot, pickStart, presenceSpans, toParis } from './time.js'
+import { BUSY_WINDOW, busySpans, ceilTime, fmtDelta, fmtDuration, fmtPeriod, fmtTime, freeRanges, freeUntil, fromParis, inWindow, nextFree, nextSlot, overlapping, pickStart, presenceSpans, toParis } from './time.js'
 
 assert.equal(fromParis('2026-11-03', '14:10').toISOString(), '2026-11-03T13:10:00.000Z') // winter, UTC+1
 assert.equal(fromParis('2026-07-01', '14:10').toISOString(), '2026-07-01T12:10:00.000Z') // summer, UTC+2
@@ -52,4 +52,15 @@ assert.equal(pickStart(ranges, h('08:47'), HOUR), h('08:45'))
 assert.equal(pickStart(ranges, h('09:40'), HOUR), h('09:00')) // 09:40 + 1 h would hit 10:00
 assert.equal(pickStart(ranges, h('13:58'), 25 * 60000), h('13:35')) // pulled back to a 5-minute boundary
 assert.equal(pickStart(ranges, h('10:30'), HOUR), null) // on a taken span
+// Week of the user's busy spans: days 1 to 8 are inside; the ninth and the day before need a refetch.
+const d0 = +fromParis('2026-12-07', '00:00')
+assert.equal(inWindow(d0, d0), true)
+assert.equal(inWindow(d0, d0 + 7 * 864e5), true)
+assert.equal(inWindow(d0, d0 + BUSY_WINDOW), false)
+assert.equal(inWindow(d0, d0 - 864e5), false)
+assert.equal(inWindow(NaN, d0), false) // nothing fetched yet
+// Slot against busy spans: half-open, so touching ends do not overlap; the first overlapping span wins.
+assert.equal(overlapping(spans, h('11:20'), h('14:00')), undefined)
+assert.deepEqual(overlapping(spans, h('11:00'), h('14:30')), [h('10:00'), h('11:20')])
+assert.deepEqual(overlapping(spans, h('14:15'), h('14:45')), [h('14:00'), h('15:00')])
 console.log('time.js ok')
