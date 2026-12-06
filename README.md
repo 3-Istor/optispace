@@ -249,7 +249,9 @@ agenda répond 503 ; une adresse en clair enregistrée avant la clé reste lue, 
 est chiffrée sur place à la première lecture une fois la clé posée. Les créneaux
 occupés sont gardés 10 min en mémoire par pod (fenêtre : aujourd’hui à Paris
 + 9 jours). Chaque téléchargement écrit une ligne WARNING
-`calendar fetch user=… bytes=… download_ms=… parse_ms=…`, jamais l’adresse.
+`calendar fetch user=… bytes=… download_ms=… parse_ms=…`, jamais l’adresse. Pendant un canary ou après un rollback, un ancien pod lit
+l’adresse chiffrée comme invalide (422) : les créneaux personnels restent vides
+jusqu’au déploiement suivant.
 
 ## Documentation interactive
 

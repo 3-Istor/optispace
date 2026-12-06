@@ -317,7 +317,6 @@ function AddTab({ spaces, free, device, deviceOf, settings, known, busy, onAttac
       </div>
       {box && (
         <div className="card box-flat" style={{ overflow: 'hidden' }}>
-          <section className="installation-pad">Boîtier <b>{box}</b> scanné</section>
           <BoxPanel key={box} deviceId={box} pending />
         </div>
       )}

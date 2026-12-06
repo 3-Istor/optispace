@@ -269,8 +269,8 @@ export function Reserve({ me }) {
                   {mine
                     ? <span className="st" style={{ whiteSpace: 'normal' }}>Réservée pour vous, de {fmtTime(startAt)} à {fmtTime(endAt)}</span>
                     : <StatusBadge state={state}>Libre jusqu’à {until ? fmtTime(until) : 'la fin de journée'}{live}</StatusBadge>}
-                  {clash && <span className="tag warn"style={{ alignSelf: 'flex-start', whiteSpace: 'normal' }}>
-                    Votre créneau chevauche votre agenda ({fmtTime(clash[0])} – {fmtTime(clash[1])})</span>}
+                  {clash && <span className="tag warn" style={{ alignSelf: 'flex-start', whiteSpace: 'normal' }}>
+                    Votre créneau chevauche votre agenda ({fmtTime(Math.max(clash[0], win[0]))} – {fmtTime(Math.min(clash[1], win[1]))})</span>}
                   {day(s, spans)}
                 </div>
                 <span className="room-acts">

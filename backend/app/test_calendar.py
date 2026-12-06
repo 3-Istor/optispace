@@ -569,6 +569,7 @@ def test_url_never_in_responses_errors_or_logs(client, monkeypatch, caplog):
     texts.append(error.text)
     assert all("MARKER" not in t for t in texts + [caplog.text])
     assert "calendar fetch user=" in caplog.text and "bytes=" in caplog.text and "download_ms=" in caplog.text
+    assert "failed=CALENDAR_UNREACHABLE" in caplog.text
 
 
 # --- Busy cache

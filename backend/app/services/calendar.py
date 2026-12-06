@@ -137,6 +137,10 @@ def _expand(body: bytes, start: datetime, end: datetime) -> list[tuple[datetime,
         _workers.release()
 
 
+def _log_failed(user, code, began) -> None:
+    log.warning("calendar fetch user=%s failed=%s download_ms=%d", user, code, (time.perf_counter() - began) * 1000)
+
+
 def fetch_busy(
     url: str, start: datetime, end: datetime, *, transport: httpx.AsyncBaseTransport | None = None, user=None,
 ) -> list[tuple[datetime, datetime]]:
@@ -147,7 +151,11 @@ def fetch_busy(
     try:
         body = asyncio.run(asyncio.wait_for(_download(url, transport), TIMEOUT_S))
     except TimeoutError:
+        _log_failed(user, "CALENDAR_UNREACHABLE", began)
         raise DomainError(502, "CALENDAR_UNREACHABLE") from None
+    except DomainError as e:
+        _log_failed(user, e.code, began)
+        raise
     downloaded = time.perf_counter()
     spans = _expand(body, start, end)
     # WARNING: root logging stays at WARNING on the platform. Never the URL: it is a read key to the calendar.

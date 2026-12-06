@@ -93,7 +93,10 @@ export function Week({ space, date, start, dur, linked, onPick, onClose }) {
     setDays(null)
     Promise.all(dates.map((d) => api.get(`/spaces/${space.id}?date=${d}`).then((r) => busySpans(r.reservations)).catch(() => null)))
       .then((r) => live && setDays(r))
-    if (linked) fetchBusy(fromParis(dates[0], '00:00'), fromParis(addDays(monday, 5), '00:00')).then((r) => live && setMine(r))
+    // From today at the earliest: past days are greyed, and the backend cache only covers today onward.
+    const from = Math.max(+fromParis(dates[0], '00:00'), +fromParis(toParis(new Date()).date, '00:00'))
+    const to = +fromParis(addDays(monday, 5), '00:00')
+    if (linked && from < to) fetchBusy(from, to).then((r) => live && setMine(r))
     else setMine([])
     return () => { live = false }
   }, [space.id, monday, linked])
