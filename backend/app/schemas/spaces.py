@@ -16,7 +16,7 @@ class CurrentReservation(BaseModel):
 
 class StaffSpaceOut(BaseModel):
     id: UUID
-    name: str
+    code: str
     type: SpaceType
     floor: int
     is_active: bool
@@ -26,6 +26,7 @@ class StaffSpaceOut(BaseModel):
 
 class SpaceOut(BaseModel):
     id: UUID
+    code: str
     name: str
     type: SpaceType
     description: str

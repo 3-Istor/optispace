@@ -9,6 +9,7 @@ install:
 
 check:
 	cd backend && $(PYTHON) -m pytest -q
+	cd frontend && npm test
 	cd frontend && npm run build
 
 migrate:

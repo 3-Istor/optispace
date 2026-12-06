@@ -22,7 +22,7 @@ def test_list_spaces(client, db, claims):
 
     assert [s["name"] for s in body] == ["Bulle 1", "Salle 1"]
     assert body[0] == {
-        "id": str(booth.id), "name": "Bulle 1", "type": "individual_booth", "description": "", "capacity": 1,
+        "id": str(booth.id), "code": booth.code, "name": "Bulle 1", "type": "individual_booth", "description": "", "capacity": 1,
         "floor": 0, "equipment": ["écran"], "is_active": True, "min_duration_min": 15, "max_duration_min": 60,
         "min_duration_override": None, "max_duration_override": None,
         "space_state": "occupied_reserved", "occupancy_fresh_at": iso(at("10:00")),
@@ -122,7 +122,7 @@ def test_create_and_patch_space(client, db, claims):
 
     assert created.status_code == 201
     assert created.json() == {
-        "id": ANY, "name": "Salle 2", "type": "meeting_room", "description": "", "capacity": 6, "floor": 1,
+        "id": ANY, "code": ANY, "name": "Salle 2", "type": "meeting_room", "description": "", "capacity": 6, "floor": 1,
         "equipment": ["visio"], "is_active": True, "min_duration_min": 30, "max_duration_min": 180,
         "min_duration_override": None, "max_duration_override": None,
         "space_state": "unknown", "occupancy_fresh_at": None, "current_reservation": None,
@@ -195,3 +195,10 @@ def test_history_fm(client, db, claims):
     }]
     invalid = client.get(f"{URL}/{space.id}/history", params={"from": params["to"], "to": params["from"]})
     assert (invalid.status_code, invalid.json()) == (400, {"detail": "INVALID_PERIOD"})
+
+
+def test_space_out_has_code(client, db, claims):
+    space = make_space(db)
+    claims["groups"] = FM
+
+    assert client.get(URL).json()[0]["code"] == "S-" + space.id.hex[:6].upper()

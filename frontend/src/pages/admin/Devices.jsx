@@ -36,7 +36,7 @@ const since = (iso) => `depuis ${fmtAgo(iso).replace(/^(il y a|à) /, '')}`
 // every company, so their options are grouped by organization instead of by type.
 function SpaceSelect({ device, devices, spaces, value, onChange, style, staff }) {
   const taken = new Set(devices.filter((d) => d.space && d.id !== device.id).map((d) => d.space.id))
-  const free = spaces.filter((s) => !taken.has(s.id)).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+  const free = spaces.filter((s) => !taken.has(s.id)).sort((a, b) => (staff ? a.code.localeCompare(b.code) : a.name.localeCompare(b.name, 'fr')))
   const groups = staff ? [...new Set(free.map((s) => s.organization))].sort().map((o) => [o, o]) : Object.entries(SPACE_TYPES)
   return (
     <label className="field" style={style}><span className="lbl">Espace</span>
@@ -45,7 +45,7 @@ function SpaceSelect({ device, devices, spaces, value, onChange, style, staff })
         {groups.map(([key, label]) => (
           <optgroup key={key} label={label}>
             {free.filter((s) => s[staff ? 'organization' : 'type'] === key).map((s) => (
-              <option key={s.id} value={s.id}>{s.name} · {staff ? `${SPACE_TYPES[s.type]} · ` : ''}{floorLabel(s.floor)}{s.is_active === false ? ' (hors service)' : ''}</option>
+              <option key={s.id} value={s.id}>{s.name ?? s.code} · {staff ? `${SPACE_TYPES[s.type]} · ` : ''}{floorLabel(s.floor)}{s.is_active === false ? ' (hors service)' : ''}</option>
             ))}
           </optgroup>
         ))}
@@ -88,7 +88,7 @@ export function Devices({ me }) {
   const floorOf = (d) => data.spaces.find((x) => x.id === d.space?.id)?.floor
   // "2e étage · acme": what follows the room name
   const place = (d) => [floorOf(d) != null && floorLabel(floorOf(d)), staff && d.space?.organization].filter(Boolean).join(' · ')
-  const where = cur.space ? [cur.space.name, place(cur)].filter(Boolean).join(' · ') : 'Non affecté'
+  const where = cur.space ? [cur.space.name ?? cur.space.code, place(cur)].filter(Boolean).join(' · ') : 'Non affecté'
   const sealed = cur.seal !== 'unsealed'
   const step = !cur.space ? 0 : sealed ? 1 : 2
   const path = `/devices/${encodeURIComponent(cur.id)}`
@@ -116,7 +116,7 @@ export function Devices({ me }) {
   const assign = (spaceId) => run('assign', () => api.patch(path, { space_id: spaceId || null }),
     spaceId ? 'Boîtier affecté. Descellez-le pour qu’il mesure la présence.' : 'Boîtier désaffecté et scellé.')
   const unseal = () => run('unseal', () => api.post(`${path}/unseal`, { confirm: true }),
-    `Boîtier actif dans ${cur.space?.name}. Il mesure la présence.`)
+    `Boîtier actif dans ${cur.space?.name ?? cur.space?.code}. Il mesure la présence.`)
   const seal = () => run('seal', () => api.post(`${path}/seal`), 'Boîtier en maintenance : il ne mesure plus la présence.')
   // PATCH reseals even on the same space, so an unchanged choice just closes.
   const move = () => (moveTo === (cur.space?.id ?? '') ? setAsk(null) : assign(moveTo))
@@ -149,7 +149,7 @@ export function Devices({ me }) {
                   <button type="button" className="row" aria-pressed={on} onClick={() => setSelId(d.id)}
                     style={{ width: '100%', minHeight: 44, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '4px 12px', padding: '11px 16px', border: 0, background: on ? '#F3F6FD' : 'transparent', font: 'inherit', color: 'inherit', textAlign: 'left' }}>
                     <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, lineHeight: 1.35 }}>
-                      <span style={{ fontWeight: 500 }}>{d.space?.name ?? 'Non affecté'}{place(d) && <span className="muted" style={{ fontWeight: 400 }}> · {place(d)}</span>}</span>
+                      <span style={{ fontWeight: 500 }}>{d.space?.name ?? d.space?.code ?? 'Non affecté'}{place(d) && <span className="muted" style={{ fontWeight: 400 }}> · {place(d)}</span>}</span>
                       <span className="num" style={MONO}>{d.id}</span>
                     </span>
                     <Dot state={s}>{s === 'offline' ? `Hors ligne ${since(d.last_seen_at)}` : undefined}</Dot>
@@ -173,7 +173,7 @@ export function Devices({ me }) {
             </svg>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 200 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <h2 id="dev-h" style={{ fontSize: 18, overflowWrap: 'anywhere' }}>{cur.space?.name ?? 'Boîtier non affecté'}</h2>
+                <h2 id="dev-h" style={{ fontSize: 18, overflowWrap: 'anywhere' }}>{cur.space?.name ?? cur.space?.code ?? 'Boîtier non affecté'}</h2>
                 <Dot state={st} />
               </div>
               <span className="muted" style={{ fontSize: 13 }}>{place(cur) && `${place(cur)} · `}<span className="num" style={MONO}>{cur.id}</span></span>
@@ -261,7 +261,7 @@ export function Devices({ me }) {
 
       <ConfirmDialog open={ask === 'unseal'} title="Desceller le boîtier ?" confirmLabel="Desceller"
         busy={busy === 'unseal'} onConfirm={unseal} onCancel={() => setAsk(null)}>
-        <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>Le boîtier mesurera la présence dans {cur.space?.name}.</p>
+        <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>Le boîtier mesurera la présence dans {cur.space?.name ?? cur.space?.code}.</p>
       </ConfirmDialog>
       <ConfirmDialog open={ask === 'seal'} title="Mettre en maintenance ?" confirmLabel="Mettre en maintenance" danger
         busy={busy === 'seal'} onConfirm={seal} onCancel={() => setAsk(null)}>

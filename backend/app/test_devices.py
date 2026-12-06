@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.models import AbsenceEpisode, AppUser, Device, Notification, Reservation, Space, SpaceStatus
 from app.models.enums import EpisodeKind, NotificationType, Presence, SealState, SpaceType
 from app.services import devices
+from app.testkit import assert_no_space_name, make_space as make_space_with_device
 
 NOW = datetime(2026, 11, 2, 9, 0, tzinfo=timezone.utc)
 SEC = timedelta(seconds=1)
@@ -74,7 +75,7 @@ def test_list_devices(client, db, claims):
             "last_seen_at": "2026-11-02T08:59:30Z",
         },
         {
-            "id": DEVICE, "space": {"id": str(space.id), "name": "Bulle 2", "organization": "demo-a"}, "seal": "unsealed", "online": True,
+            "id": DEVICE, "space": {"id": str(space.id), "code": space.code, "name": None, "organization": "demo-a"}, "seal": "unsealed", "online": True,
             "firmware_version": "0.3.0", "first_seen_at": "2026-11-02T08:00:00Z",
             "last_seen_at": "2026-11-02T08:59:31Z",
         },
@@ -90,7 +91,7 @@ def test_get_device_includes_state(client, db, fm):
     response = client.get(f"/api/v1/devices/{DEVICE}")
 
     assert response.status_code == 200
-    assert response.json()["space"] == {"id": str(space.id), "name": "Bulle 2", "organization": "demo-a"}
+    assert response.json()["space"] == {"id": str(space.id), "code": space.code, "name": "Bulle 2", "organization": "demo-a"}
     assert response.json()["state"] == {
         "seal": "unsealed", "space_state": "occupied_unreserved", "space_name": "Bulle 2", "reservation": None,
         "release_at": None, "updated_at": "2026-11-02T09:00:00Z",
@@ -126,7 +127,7 @@ def test_assign_reseals(client, db, claims):
 
     moved = client.patch(f"/api/v1/devices/{DEVICE}", json={"space_id": str(second.id)})
     assert moved.status_code == 200
-    assert (moved.json()["space"], moved.json()["seal"]) == ({"id": str(second.id), "name": "Salle Lovelace", "organization": "demo-a"}, "sealed")
+    assert (moved.json()["space"], moved.json()["seal"]) == ({"id": str(second.id), "code": second.code, "name": None, "organization": "demo-a"}, "sealed")
 
     as_fm(claims)
     assert client.post(f"/api/v1/devices/{DEVICE}/unseal", json={"confirm": True}).status_code == 200
@@ -263,3 +264,36 @@ def test_unseal_then_seal(client, db, fm):
     assert client.post(f"/api/v1/devices/{DEVICE}/seal").json()["seal"] == "sealed"
     db.expire_all()
     assert db.get(Device, DEVICE).seal == SealState.SEALED
+
+
+NAME = "Atlas Confidentiel"
+
+
+def test_staff_never_gets_space_names(client, db, claims):
+    space = make_space_with_device(db, name=NAME)
+    spare = make_space_with_device(db, name=NAME, organization="demo-b", device=False)
+    db.add(Device(id="esp32-AAAAAAAAAAAA", space_id=None))
+    db.commit()
+    claims.update(groups=["project-admins"], organization=[])
+
+    listing = client.get("/api/v1/staff/spaces").json()
+    devs = client.get("/api/v1/devices").json()
+    patched = client.patch("/api/v1/devices/esp32-AAAAAAAAAAAA", json={"space_id": str(spare.id)}).json()
+
+    for body in (listing, devs, patched):
+        assert_no_space_name(body, NAME)
+    item = next(d for d in devs if d["space"] and d["space"]["id"] == str(space.id))
+    assert item["space"]["code"] == "S-" + space.id.hex[:6].upper()
+    assert item["space"]["name"] is None
+    assert patched["space"]["name"] is None
+    assert patched["space"]["code"] == "S-" + spare.id.hex[:6].upper()
+
+
+def test_fm_still_gets_space_names(client, db, claims):
+    space = make_space_with_device(db, name=NAME)
+    claims["groups"] = ["facility-managers"]
+
+    item = client.get("/api/v1/devices").json()[0]
+
+    assert item["space"]["name"] == NAME
+    assert item["space"]["code"] == "S-" + space.id.hex[:6].upper()

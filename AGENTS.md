@@ -1,6 +1,6 @@
 # OptiSpace
 
-Employees book meeting rooms and individual booths; ESP32 presence sensors release no-show bookings, and facility managers run spaces, devices and a dashboard (no support console, multi-site or floor plan yet).
+Employees book meeting rooms and individual booths; ESP32 presence sensors release no-show bookings, and facility managers run spaces, devices and a dashboard. OptiSpace staff have a platform console: `/` overview, `/clients` (company page at `?org=<alias>`, contacts at `/clients/contact`), devices at `/devices`, install at `/install`. Still no multi-site or floor plan.
 
 - Tickets: Jira `https://3istors.atlassian.net`, project `IOT`
 - Docs: repo `3-Istor/iot-doc`, `software/specification_application.md`
@@ -12,7 +12,7 @@ A CNP app made from the FastAPI + React template: a FastAPI backend, a React
 ## Commands
 
 - First time: `make install` (backend venv in `backend/.venv`, frontend `node_modules`)
-- Check everything: `make check` (backend tests, then frontend build). Run it
+- Check everything: `make check` (backend tests, frontend unit tests, then frontend build). Run it
   before calling a task done, and show its output.
 - One test: `cd backend && .venv/bin/python -m pytest app/test_main.py::test_health_check -q`
 - Live evaluation of the FM assistant (real model calls, excluded by default with the `live` marker; after `make ai-key`):
@@ -89,9 +89,11 @@ A CNP app made from the FastAPI + React template: a FastAPI backend, a React
   (403 `NO_ORGANIZATION` without a company, except OptiSpace staff); `member`
   for company data (staff get 403 `FORBIDDEN`); `require_fm` for the company's
   facility managers; `require_staff` for OptiSpace staff (`project-admins`,
-  `project-members`); `fm_or_staff` for the device list. They all read `acting_claims`: a staff account that also
+  `project-members`), also on `/api/v1/platform/*`; `fm_or_staff` for the device list.
+  They all read `acting_claims`: a staff account that also
   belongs to one company acts as that company's user when the request carries `X-OptiSpace-View: company`
   (switch in the sidebar and the profile).
+- Staff never get company room names: they see `Space.code` (`S-` + 6 hex), FMs see name and code (`testkit.assert_no_space_name` checks it).
 - Every new endpoint gets a test in `backend/app/test_*.py`, using `TestClient`
   and the shared fixtures of `app/conftest.py`.
 - Access control is enforced in the backend. Hiding a button in React is not

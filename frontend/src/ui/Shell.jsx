@@ -21,7 +21,10 @@ const FM_NAV = [
 
 const TABS = EMPLOYEE_NAV.flatMap(([, items]) => items)
 
-const STAFF_NAV = [['Installation', [['/', 'Boîtiers', ICONS.device], ['/install', 'Préparer un boîtier NFC', ICONS.nfc]]]]
+const STAFF_NAV = [
+  ['Pilotage', [['/', "Vue d'ensemble", ICONS.dashboard], ['/clients', 'Clients', ICONS.spaces]]],
+  ['Installation', [['/devices', 'Boîtiers', ICONS.device], ['/install', 'Préparer un boîtier NFC', ICONS.nfc]]],
+]
 
 const navOf = (me) => (me.role === 'staff' ? STAFF_NAV : me.role === 'facility_manager' ? FM_NAV : EMPLOYEE_NAV)
 
@@ -40,7 +43,9 @@ const useNarrow = () => useSyncExternalStore(onNarrow, () => NARROW.matches)
 
 function NavLink({ to, children }) {
   const { path } = useRoute()
-  return <Link className="nav-i" to={to} aria-current={path === to ? 'page' : undefined}>{children}</Link>
+  // The contact page keeps « Clients » active; no general prefix rule, /admin would then match /admin/spaces.
+  const on = path === to || (to === '/clients' && path === '/clients/contact')
+  return <Link className="nav-i" to={to} aria-current={on ? 'page' : undefined}>{children}</Link>
 }
 
 // Staff account also in a company (me.can_switch_view): flips between the admin and the company view,
@@ -145,14 +150,14 @@ function Sidebar({ me }) {
 
 // Title row of every page: crumb, h1 and actions (children). It also holds the bell (the top bar does
 // under 960px), so every page must render it. Staff get none: /notifications answers them 403.
-// The crumb is "group / link" of the current path in the user's navigation.
-export function PageHeader({ title, children }) {
+// The crumb is "group / link" of the current path in the user's navigation, unless `crumb` (a node) is given.
+export function PageHeader({ title, crumb: custom, children }) {
   const me = useMe()
   const { path } = useRoute()
   const narrow = useNarrow()
   const bell = me && me.role !== 'staff' && !narrow
   const group = me && navOf(me).find(([, items]) => items.some(([to]) => to === path))
-  const crumb = group && `${group[0]} / ${group[1].find(([to]) => to === path)[1]}`
+  const crumb = custom ?? (group && `${group[0]} / ${group[1].find(([to]) => to === path)[1]}`)
   return (
     <div className="page-h">
       <div className="page-h-t">

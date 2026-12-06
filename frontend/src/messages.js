@@ -46,6 +46,11 @@ const ERRORS = {
   CONVERSATION_FULL: 'Cette conversation compte déjà 5 questions. Commencez une nouvelle conversation.',
   CONVERSATION_NOT_FOUND: 'Cette conversation n’existe plus : les conversations sont conservées 90 jours.',
   ASSISTANT_LIMIT_REACHED: 'Votre entreprise a posé ses 20 questions du jour à l’assistant. Réessayez demain.',
+  COMPANY_NOT_FOUND: 'Cette entreprise n’existe pas ou n’a encore aucun compte.',
+  COMPANY_REQUIRED: 'Enregistrez d’abord la fiche de l’entreprise.',
+  OVERLAPPING_SUBSCRIPTION: 'Cette période chevauche une période existante : elle doit commencer après le début de la dernière.',
+  NOT_LAST_SUBSCRIPTION: 'Seule la dernière période peut être supprimée.',
+  SUBSCRIPTION_NOT_FOUND: 'Cette période n’existe plus. Actualisez la page.',
   TIMEOUT: 'Le serveur met trop de temps à répondre. Réessayez dans un instant.',
   HTTP_504: 'Le serveur met trop de temps à répondre. Réessayez dans un instant.',
   // api.js gives this code to a 422 whose detail is FastAPI's list of field errors.
