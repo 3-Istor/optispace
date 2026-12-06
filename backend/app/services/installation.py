@@ -11,6 +11,7 @@ from datetime import timedelta
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app import clock
 from app.config import get_settings
@@ -18,7 +19,7 @@ from app.errors import DomainError
 from app.models import Device, Space
 from app.models.device_installation import DeviceCommand, DeviceInstallation
 from app.schemas.installation import CommandIn, PollIn
-from app.services import alerts, booking
+from app.services import alerts, booking, occupancy
 
 ACTIVE = ("pending", "running")
 
@@ -84,7 +85,7 @@ def enroll(db, body):
     db.add(install)
     db.commit()
     return {"device_id": device.id, "control_token": token,
-            "installation_path": f"/admin/install?device={device.id}"}
+            "installation_path": f"/admin/spaces?device={device.id}"}
 
 
 def online(install):
@@ -105,6 +106,29 @@ def create_space(db, device_id, organization, body):
     return space
 
 
+def _space_has_device(db, space_id):
+    return db.scalar(select(Device.id).where(Device.space_id == space_id)) is not None
+
+
+def attach(db, device_id, organization, space_id):
+    """Attach a prepared box to an existing, box-less space; the token and seal are kept."""
+    device, _ = scoped(db, device_id, organization)
+    if device.space_id:
+        raise DomainError(409, "DEVICE_ALREADY_ASSIGNED")
+    space = db.get(Space, space_id)
+    if space is None or space.organization != organization:
+        raise DomainError(404, "SPACE_NOT_FOUND")
+    if _space_has_device(db, space_id):
+        raise DomainError(409, "SPACE_HAS_DEVICE")
+    device.space_id = space_id
+    try:
+        db.commit()  # device.space_id is unique: a concurrent attach lands here
+    except IntegrityError:
+        db.rollback()
+        raise DomainError(409, "SPACE_HAS_DEVICE") from None
+    return space
+
+
 def view(db, device_id, organization):
     device, install = scoped(db, device_id, organization)
     active_command(db, device_id)
@@ -114,6 +138,7 @@ def view(db, device_id, organization):
     db.commit()
     return {"device_id": device.id, "space_id": device.space_id, "seal": device.seal,
             "control_ready": bool(install.credential_hash), "online": online(install),
+            "telemetry_online": clock.now() - device.last_seen_at < occupancy.STALE_AFTER,
             "last_contact_at": install.last_contact_at, "wifi_ssid": install.wifi_ssid,
             "wifi_rssi": install.wifi_rssi, "radar_ids": install.radar_ids,
             "wifi_networks": install.wifi_networks, "wifi_scanned_at": install.wifi_scanned_at,

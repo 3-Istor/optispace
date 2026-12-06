@@ -18,6 +18,10 @@ class EnrollIn(StrictModel):
     organization: str = Field(min_length=1, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
 
 
+class AttachIn(StrictModel):
+    space_id: UUID
+
+
 class RadarConfig(StrictModel):
     moving_max_gate: Gate
     stationary_max_gate: Gate
@@ -74,6 +78,7 @@ class InstallationOut(BaseModel):
     seal: str
     control_ready: bool
     online: bool
+    telemetry_online: bool
     last_contact_at: datetime | None
     wifi_ssid: str | None
     wifi_rssi: int | None
