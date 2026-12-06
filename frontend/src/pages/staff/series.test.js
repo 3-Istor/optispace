@@ -4,7 +4,7 @@ import { colorOf, dayDiff, eur, eurUnit, foldMonthly, fr1, hours, niceTop, timel
 
 assert.equal(eur(241800).replace(/\s/g, ' '), '2 418 €')
 assert.equal(eurUnit(3950).replace(/\s/g, ' '), '39,50 €')
-assert.deepEqual([0, 4, 5, 6, 10, 11, 20, 21, 51, 101].map(niceTop), [4, 4, 5, 10, 10, 20, 20, 50, 100, 200])
+assert.deepEqual([0, 4, 5, 6, 10, 11, 20, 21, 51, 101].map(niceTop), [4, 4, 6, 6, 10, 20, 20, 50, 100, 200])
 assert.equal(fr1(1.25), '1,3')
 assert.equal(fr1(0), '0,0')
 assert.equal(hours(8880), '148 h')

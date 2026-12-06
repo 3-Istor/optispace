@@ -254,9 +254,7 @@ function Company({ org }) {
       <div className="sc-grid sc-g2">
         <Panel title="Revenu mensuel récurrent" aside="€ HT, 12 derniers mois"><MrrLine values={c.mrr_by_month} months={months} name={c.name} /></Panel>
         <Panel title="Réservations par semaine" aside="12 dernières semaines">
-          <div role="img" aria-label={`Réservations par semaine : ${weeks.map((w) => `semaine du ${weekLabel(w.week_start)} ${w.count}`).join(', ')}`}>
-            <WeekBars weeks={weeks} label={weekLabel} />
-          </div>
+          <WeekBars weeks={weeks} label={weekLabel} summary={`Réservations par semaine : ${weeks.map((w) => `semaine du ${weekLabel(w.week_start)} ${w.count}`).join(", ")}`} />
           <div className="sc-wk-x num"><span>{weeks[0] && weekLabel(weeks[0].week_start)}</span><span>{weeks.at(-1) && weekLabel(weeks.at(-1).week_start)}</span></div>
           <Legend items={[{ label: 'Réservations', color: '#257de0' }]} />
           <span className="muted sc-foot">Moyenne {fr1(weeks.reduce((n, w) => n + w.count, 0) / Math.max(1, weeks.length))} par semaine.</span>

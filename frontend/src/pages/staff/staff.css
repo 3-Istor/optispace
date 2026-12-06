@@ -68,7 +68,7 @@
 .sc-wk{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 8px;height:150px}
 .sc-wk-plot{position:relative;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;border-bottom:1px solid #C2C9D3}
 .sc-wk-plot .g{position:absolute;left:0;right:0;height:1px;background:#EEF1F5}
-.sc-wk-b{position:relative;display:flex;align-items:flex-end;justify-content:center;outline:none}
+.sc-wk-b{margin:0;padding:0;border:0;background:none;font:inherit;cursor:default;position:relative;display:flex;align-items:flex-end;justify-content:center;outline:none}
 .sc-wk-b>i{position:relative;width:100%;background:#257de0;border-radius:4px 4px 0 0}
 .sc-wk-b>i.zero{height:2px;border-radius:0}
 .sc-wk-b>i b{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);padding-bottom:2px;font-size:11px;font-weight:600;color:#1B2433}

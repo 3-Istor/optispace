@@ -61,8 +61,8 @@ export function Columns({ items, format }) {
   )
 }
 
-// Weekly counts: 3 ticks, gridlines, dashed average, max value above its bar, tooltip on hover/focus/tap (CSS, see .sc-wk-b).
-export function WeekBars({ weeks, label }) {
+// Weekly counts: 3 ticks, gridlines, dashed average, max value above its bar, tooltip on hover/focus (CSS); bars are buttons so a tap focuses them on iOS.
+export function WeekBars({ weeks, label, summary }) {
   const counts = weeks.map((w) => w.count)
   const max = Math.max(0, ...counts)
   const top = niceTop(max)
@@ -72,14 +72,14 @@ export function WeekBars({ weeks, label }) {
   return (
     <div className="sc-wk">
       <div className="sc-y num" aria-hidden="true"><span>{top}</span><span>{top / 2}</span><span>0</span></div>
-      <div className="sc-wk-plot">
+      <div className="sc-wk-plot" role="group" aria-label={summary}>
         <i className="g" style={{ bottom: '50%' }} /><i className="g" style={{ bottom: '100%' }} />
         {weeks.map((w, k) => (
-          <div key={w.week_start} className="sc-wk-b" tabIndex={0} data-tip={tip(w)} aria-label={tip(w)}>
-            <i className={w.count ? '' : 'zero'} style={w.count ? { height: `${(w.count / top) * 100}%` } : undefined}>
+          <button key={w.week_start} type="button" className="sc-wk-b" data-tip={tip(w)} aria-label={tip(w)} onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}>
+            <i className={w.count ? '' : 'zero'} style={w.count ? { height: `max(2px, ${(w.count / top) * 100}%)` } : undefined}>
               {k === peak && max > 0 && <b className="num">{max}</b>}
             </i>
-          </div>
+          </button>
         ))}
         {/* Label on the side away from the highest bar so it never covers that bar's value. */}
         <p className={`sc-wk-avg ${peak < weeks.length / 2 ? 'r' : ''}`} style={{ bottom: `${(avg / top) * 100}%` }}><span className="num">moyenne {fr1(avg)}</span></p>
