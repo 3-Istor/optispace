@@ -5,6 +5,7 @@ from app.models.app_user import AppUser
 from app.models.assistant import AssistantConversation, AssistantTurn
 from app.models.availability_alert import AvailabilityAlert
 from app.models.device import Device
+from app.models.device_installation import DeviceInstallation, DeviceCommand
 from app.models.notification import Notification
 from app.models.observation import Observation
 from app.models.org_settings import OrgSettings
@@ -22,6 +23,8 @@ __all__ = [
     "AvailabilityAlert",
     "Base",
     "Device",
+    "DeviceCommand",
+    "DeviceInstallation",
     "Notification",
     "Observation",
     "OrgSettings",

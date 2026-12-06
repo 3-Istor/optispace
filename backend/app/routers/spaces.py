@@ -5,7 +5,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import clock
@@ -125,23 +124,13 @@ def read_space(
     )
 
 
-def _save(db: Session, space: Space) -> None:
-    lo, hi = booking.duration_bounds(db, space)
-    if lo > hi:
-        raise HTTPException(status_code=422, detail="INVALID_SPACE")
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=409, detail="SPACE_NAME_TAKEN")
-
 
 @router.post("/spaces", status_code=201, response_model=SpaceOut)
 def create_space(body: SpaceIn, user: AppUser = Depends(require_fm), db: Session = Depends(get_db)):
     now = clock.now()
     space = Space(organization=user.organization, **body.model_dump())
     db.add(space)
-    _save(db, space)
+    booking.save_space(db, space)
     alerts.on_space_available(db, space, now)
     db.commit()
     return space_out(db, space, now, fm=True)
@@ -155,7 +144,7 @@ def update_space(space_id: UUID, body: SpacePatch, user: AppUser = Depends(requi
     before = SimpleNamespace(**{field: getattr(space, field) for field in FIELDS})
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(space, field, value)
-    _save(db, space)
+    booking.save_space(db, space)
     alerts.on_space_available(db, space, now, before)
     db.commit()
     return space_out(db, space, now, fm=True)

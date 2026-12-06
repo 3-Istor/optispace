@@ -49,6 +49,18 @@ def duration_bounds(db: Session, space: Space) -> tuple[int, int]:
     )
 
 
+
+def save_space(db: Session, space: Space) -> None:
+    """Checks and flushes a new or edited space; the caller commits."""
+    try:
+        lo, hi = duration_bounds(db, space)
+        if lo > hi:
+            raise DomainError(422, "INVALID_SPACE")
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise DomainError(409, "SPACE_NAME_TAKEN") from None
+
 def _aligned(t: datetime) -> bool:
     return t.minute % 5 == 0 and t.second == 0 and t.microsecond == 0
 

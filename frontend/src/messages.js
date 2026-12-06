@@ -2,6 +2,23 @@
 import { fmtTime } from './time.js'
 
 const ERRORS = {
+  DEVICE_OFFLINE: 'Le boîtier est hors ligne. Reconnectez-le avant de transmettre des réglages.',
+  DEVICE_CONTROL_NOT_READY: 'L’équipe OptiSpace doit activer le contrôle de ce boîtier.',
+  DEVICE_ALREADY_ASSIGNED: 'Ce boîtier est déjà associé à une salle. Actualisez la page.',
+  COMMAND_IN_PROGRESS: 'Une commande attend déjà sa confirmation. Patientez avant de réessayer.',
+  RADAR_UNAVAILABLE: 'Ce radar UART n’est pas disponible sur le boîtier.',
+  RADAR_READ_REQUIRED: 'Relisez les réglages du radar avant de modifier sa portée.',
+  RADAR_CONFIG_CHANGED: 'Les réglages ont changé. Relisez-les avant de réessayer.',
+  WIFI_CONFIGURATION_UNAVAILABLE: 'Le changement distant de Wi-Fi n’est pas configuré sur le serveur.',
+  WIFI_CONNECTION_FAILED: 'Connexion impossible. Vérifiez le mot de passe.',
+  WIFI_NOT_CONFIRMED: 'Connexion non confirmée. Réessayez.',
+  WIFI_STORAGE_FAILED: 'Le réseau n’a pas pu être enregistré.',
+  WIFI_SCAN_FAILED: 'Recherche des réseaux indisponible. Réessayez.',
+  WIFI_SCAN_BUSY: 'Une recherche est en cours. Patientez un instant.',
+  WIFI_CONNECTION_BUSY: 'Une connexion est en cours. Patientez un instant.',
+  INVALID_WIFI: 'Indiquez un SSID de 32 octets maximum et un mot de passe WPA2 de 8 à 63 caractères ASCII.',
+  INVALID_CONFIGURATION: 'Les paramètres de configuration ne sont pas valides.',
+  SPACE_NAME_TAKEN: 'Un espace porte déjà ce nom dans votre entreprise.',
   RESERVATION_CONFLICT: 'Ce créneau vient d’être réservé. Choisissez un autre espace ou un autre horaire.',
   INVALID_SLOT: 'Ce créneau n’est pas valide : début à venir, horaires sur 5 min et durée autorisée pour cet espace.',
   NOT_OWNER: 'Seule la personne qui a réservé peut modifier ou annuler cette réservation.',

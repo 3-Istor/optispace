@@ -163,6 +163,11 @@ the plugin `cnp@cnp-agent-kit`.
 
 ## Gotchas
 
+- `POST /api/v1/device-control/poll` bypasses SSO: it takes the per-device
+  `X-Device-Token`, never the shared telemetry key. Keep `DEVICE_COMMAND_KEY`
+  (Fernet, Vault) stable across pods while Wi-Fi commands are queued. NFC
+  installation flow: README, section IOT-104.
+
 - Alembic autogenerate reads a renamed column as a drop plus an add. Rewrite it
   before it ships (see `.claude/rules/migrations.md`).
 - nginx resolves `BACKEND_HOST` itself and ignores DNS search domains. The

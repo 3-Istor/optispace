@@ -60,6 +60,8 @@ def assign(db: Session, device_id: str, space_id: UUID | None) -> Device:
             raise DomainError(404, "SPACE_NOT_FOUND")
         if db.scalar(select(Device.id).where(Device.space_id == space_id)) not in (None, device_id):
             raise DomainError(409, "SPACE_HAS_DEVICE")
+    from app.services.installation import invalidate
+    invalidate(db, device_id)
     _reseal(db, device)
     device.space_id = space_id
     db.flush()
