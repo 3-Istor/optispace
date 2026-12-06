@@ -156,8 +156,13 @@ def test_device_states_and_occupied(client, db, frozen_clock, staff):
         device.last_seen_at, device.seal = seen, seal
     db.commit()
     observe(db, fresh, Presence.PRESENT, now)
+    observe(db, stale, Presence.PRESENT, now - timedelta(minutes=5))  # stale observation: not occupied
+    book(db, fresh, at("10:00"), at("11:00"))
     devices = overview_row(client)["devices"]
     assert devices == {"in_service": 1, "offline": 1, "sealed": 1, "occupied_now": 1}
+    weeks = client.get("/api/v1/platform/companies/demo-a").json()["bookings_by_week"]
+    assert len(weeks) == 12 and all(date.fromisoformat(w["week_start"]).weekday() == 0 for w in weeks)
+    assert weeks == sorted(weeks, key=lambda w: w["week_start"]) and weeks[-1] == {"week_start": "2026-11-02", "count": 1}
     states = {s["code"]: s["state"] for s in client.get("/api/v1/platform/companies/demo-a").json()["spaces"]}
     assert sorted(states.values()) == ["in_service", "offline", "sealed"]
 
@@ -201,3 +206,13 @@ def test_platform_never_returns_space_names(client, db, staff):
     put_company(client)
     for url in ("overview", "companies/demo-a", "companies/demo-a/contacts"):
         assert_no_space_name(client.get(f"/api/v1/platform/{url}").json(), "Atlas Confidentiel")
+
+
+def test_deadlines_include_subscription_end(client, frozen_clock, staff):
+    put_company(client, renewal_on="2027-03-01", price_locked_until="2027-06-01")
+    url = "/api/v1/platform/companies/demo-a/subscriptions"
+    client.post(url, json={"rooms": 10, "starts_on": "2026-01-01"})
+    client.post(url, json={"rooms": 12, "starts_on": "2027-01-01"})
+    deadlines = client.get("/api/v1/platform/overview").json()["deadlines"]
+    assert [(d["kind"], d["on"]) for d in deadlines] == [
+        ("subscription_end", "2026-12-31"), ("renewal", "2027-03-01"), ("price_lock", "2027-06-01")]

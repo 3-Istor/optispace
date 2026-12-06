@@ -101,7 +101,7 @@ def _row(organization, company, lines, devices, statuses, reservations, fms, now
     unsealed = [d for d in devices if d.seal == SealState.UNSEALED]
     fresh = [d for d in unsealed if now - d.last_seen_at < STALE_AFTER]
     occupied = sum(1 for st in statuses if st.occupancy == Presence.PRESENT and now - st.last_observation_at < STALE_AFTER)
-    freed = sum((r.end_at - r.released_at).total_seconds() // 60 for r in reservations
+    freed = sum(max(0, (r.end_at - r.released_at).total_seconds() // 60) for r in reservations
                 if r.released_at is not None and now - timedelta(days=30) <= r.released_at < now)
     booked = [r for r in reservations if r.cancelled_at is None]
     recent = sum(1 for r in booked if now - BOOKING_WINDOW <= r.start_at < now)
@@ -180,8 +180,8 @@ def overview(db: Session, now: datetime) -> dict:
         company, lines = groups["companies"].get(r["organization"]), groups["lines"][r["organization"]]
         if company is None:
             continue
-        dates = [("renewal", company.renewal_on), ("price_lock", company.price_locked_until),
-                 ("subscription_end", lines[-1].ends_on if lines else None)]
+        dates = [("renewal", company.renewal_on), ("price_lock", company.price_locked_until)]
+        dates += [("subscription_end", s.ends_on) for s in lines]
         deadlines += [{"organization": r["organization"], "name": r["name"], "kind": k, "on": d}
                       for k, d in dates if d is not None and today <= d <= horizon]
     deadlines.sort(key=lambda d: d["on"])
