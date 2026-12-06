@@ -2,10 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
 import { DEVICE_STATES, deviceState, errorText, floorLabel, SPACE_TYPES } from '../../messages.js'
 import { fmtDuration, fmtTime, fromParis, presenceSpans, toParis } from '../../time.js'
-import { Link, navigate, useRoute } from '../../router.jsx'
+import { Link, useRoute } from '../../router.jsx'
 import { usePolling } from '../../usePolling.js'
 import { Button } from '../../ui/Button.jsx'
-import { ConfirmDialog } from '../../ui/ConfirmDialog.jsx'
 import { EmptyState } from '../../ui/EmptyState.jsx'
 import { Icon, ICONS } from '../../ui/Icon.jsx'
 import { Loader } from '../../ui/Loader.jsx'
@@ -14,10 +13,11 @@ import { PageHeader } from '../../ui/Shell.jsx'
 import { StatusBadge } from '../../ui/StatusBadge.jsx'
 import { Stepper } from '../../ui/Stepper.jsx'
 import { toast } from '../../ui/Toast.jsx'
+import { BoxPanel } from './Installation.jsx'
 
 const load = async () => {
-  const [spaces, devices, settings] = await Promise.all([api.get('/spaces'), api.get('/devices'), api.get('/settings')])
-  return { spaces, devices, settings }
+  const [spaces, devices, settings, installations] = await Promise.all([api.get('/spaces'), api.get('/devices'), api.get('/settings'), api.get('/installations')])
+  return { spaces, devices, settings, installations }
 }
 
 export const EQUIPMENT = ['Écran', 'Visioconférence', 'Tableau blanc', 'Accessible PMR', 'Paperboard', 'Vidéoprojecteur']
@@ -65,143 +65,268 @@ const tabStyle = (on) => ({
   height: 38, padding: 0, border: 0, background: 'transparent', font: 'inherit', fontSize: 13, fontWeight: 500, cursor: 'pointer',
   borderBottom: `2px solid ${on ? '#1E56D6' : 'transparent'}`, color: on ? '#0E1726' : '#5B6676', marginBottom: -1,
 })
+const tabBar = (gap, pad = 0) => ({ display: 'flex', gap, padding: `0 ${pad}px`, borderBottom: '1px solid #E4E8EE' })
+const attachBox = (device, spaceId) => api.post(`/installations/${encodeURIComponent(device)}/attach`, { space_id: spaceId })
+const boxOptions = (free) => free.map((i) => <option key={i.device_id} value={i.device_id}>{i.device_id}</option>)
 
-// AdminSalles.dc.html: table, detail panel (Détails / Historique) and the create/edit drawer.
+// Tab, selection and sub-tab live in state, seeded from ?tab=, ?id= and ?device= when the data first arrives:
+// navigate() would remount the page (App keys it by URL) and reload it.
 export function Spaces() {
   const { data, error, refresh } = usePolling(load, 5000)
   const { query } = useRoute()
+  const device = query.get('device')
+  const [pageTab, setPageTab] = useState(null) // 'add' | 'edit', null until the data says which
   const [picked, setType] = useState(null)
   const [q, setQ] = useState('')
   const [selId, setSelId] = useState(query.get('id')) // ?id= opens that space, as the dashboard tiles do
-  const [pair, setPair] = useState(null) // space whose "Associer un boîtier" dialog is open
+  const [landing, setLanding] = useState(null) // space just saved or attached, until the refresh lists it
   const aside = useRef(null)
   const type = picked ?? data?.spaces.find((s) => s.id === selId)?.type ?? 'meeting_room'
   const [tab, setTab] = useState('details')
-  const [form, setForm] = useState(null) // the space being edited; {type} for a new one
+  const [pick, setPick] = useState('') // free box chosen in the Boîtier sub-tab of a space with none
+  const [busy, setBusy] = useState(false)
+  const [form, setForm] = useState(null) // the space being edited
+  const warned = useRef(false)
+
+  const inst = device ? data?.installations.find((i) => i.device_id === device) : undefined
+  if (data && !pageTab) {
+    const asked = query.get('tab')
+    setPageTab(['add', 'edit'].includes(asked) ? asked : (inst && !inst.space_id) || !data.spaces.length ? 'add' : 'edit')
+    if (inst?.space_id) { setSelId(inst.space_id); setTab('box') }
+  }
+  const unknown = !!(device && data && !inst)
+  useEffect(() => {
+    if (unknown && !warned.current) { warned.current = true; toast(errorText({ code: 'DEVICE_NOT_FOUND' }), 'err') }
+  }, [unknown])
 
   const header = (
     <PageHeader title="Salles et bulles">
-      <Button variant="p" disabled={!data} onClick={() => setForm({ type })}><Icon d="M12 5v14M5 12h14" />Ajouter un espace</Button>
+      {pageTab !== 'add' && <Button variant="p" disabled={!data} onClick={() => setPageTab('add')}><Icon d="M12 5v14M5 12h14" />Ajouter un espace</Button>}
     </PageHeader>
-  )
-  const drawer = form && data && (
-    <SpaceForm space={form} settings={data.settings} known={[...new Set([...EQUIPMENT, ...data.spaces.flatMap((s) => s.equipment ?? [])])]} onClose={() => setTimeout(() => setForm(null), EXIT_MS)}
-      onSaved={(s) => { setForm(null); setType(s.type); setSelId(s.id); refresh() }} />
   )
   if (!data) return <>{header}{error ? <EmptyState title="Chargement impossible">{errorText(error)}</EmptyState> : <Loader label="Chargement des espaces" />}</>
 
-  const { spaces, devices } = data
+  const { spaces, devices, installations } = data
+  const free = installations.filter((i) => !i.space_id)
+  const known = [...new Set([...EQUIPMENT, ...spaces.flatMap((s) => s.equipment ?? [])])]
   const deviceOf = Object.fromEntries(devices.filter((d) => d.space).map((d) => [d.space.id, d]))
   const ofType = spaces.filter((s) => s.type === type).sort(byName)
   const needle = q.trim().toLowerCase()
   const rows = ofType.filter((s) => s.name.toLowerCase().includes(needle))
   const cur = ofType.find((s) => s.id === selId) ?? rows[0] ?? ofType[0]
+  const waiting = landing && landing === selId && !spaces.some((s) => s.id === landing)
   // On a phone the sheet sits under the list: bring it into view.
   const select = (id) => { setSelId(id); setTimeout(() => aside.current?.scrollIntoView({ block: 'nearest' })) }
   const pairButton = (s) => (
-    <Button onClick={(e) => { e.stopPropagation(); setPair(s) }}>Associer un boîtier</Button>
+    <Button onClick={(e) => { e.stopPropagation(); select(s.id); setTab('box') }}>Associer un boîtier</Button>
+  )
+  // After a save or an attach: that space, sub-tab Boîtier.
+  const land = (saved) => {
+    setPageTab('edit'); setType(saved.type); setSelId(saved.id); setTab('box'); setQ(''); setLanding(saved.id); refresh()
+  }
+  async function attach(box, spaceId) {
+    setBusy(true)
+    try { land(await attachBox(box, spaceId)); toast('Boîtier associé.') } catch (e) { toast(errorText(e), 'err') } finally { setBusy(false) }
+  }
+
+  const drawer = form && (
+    <SpaceForm space={form} settings={data.settings} known={known} onClose={() => setTimeout(() => setForm(null), EXIT_MS)}
+      onSaved={(s) => { setForm(null); setType(s.type); setSelId(s.id); refresh() }} />
+  )
+
+  const edit = !ofType.length ? (
+    <EmptyState title="Aucun espace de ce type" actions={<Button variant="p" onClick={() => setPageTab('add')}>Ajouter un espace</Button>}>
+      Les espaces créés ici apparaissent dans la recherche des employés.
+    </EmptyState>
+  ) : (
+    <div className="cols" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 360px)', gap: 16, alignItems: 'start' }}>
+      <section className="card" aria-label="Espaces" style={{ overflow: 'hidden' }}>
+        <div style={{ overflowX: 'auto' }}>
+          <table className="tbl tbl-stack">
+            <thead><tr><th style={{ paddingLeft: 20 }}>Espace</th><th>Capacité</th><th>Durées</th><th>Boîtier</th><th>Statut</th></tr></thead>
+            <tbody>
+              {rows.map((s) => {
+                const device = deviceOf[s.id]
+                return (
+                  <tr key={s.id} className="row" aria-selected={s.id === cur.id} onClick={() => select(s.id)}>
+                    <td style={{ paddingLeft: 20 }}>
+                      <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.35 }}>
+                        <button type="button" className="link" style={{ fontSize: 14, fontWeight: 500, color: '#0E1726', textAlign: 'left' }}>{s.name}</button>
+                        <span className="muted" style={{ fontSize: 12 }}>{s.code} · {floorLabel(s.floor)}</span>
+                      </span>
+                    </td>
+                    <td className="num" data-l="Capacité">{s.capacity}</td>
+                    <td className="num muted" data-l="Durées" style={{ fontSize: 13 }}>{durations(s)}</td>
+                    <td data-l={device && 'Boîtier'}>{device ? <span style={{ fontSize: 13, color: deviceText(device)[1] }}>{deviceText(device)[0]}</span> : pairButton(s)}</td>
+                    <td>
+                      <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        {status(s, device)}
+                        {booking(s.current_reservation) && <span className="muted" style={{ fontSize: 12 }}>{booking(s.current_reservation)}</span>}
+                      </span>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!rows.length && <p className="muted" style={{ margin: 0, padding: '28px 20px', textAlign: 'center' }}>Aucun espace ne correspond à « {q.trim()} ».</p>}
+      </section>
+
+      <aside ref={aside} className="card fade" key={cur.id} aria-labelledby="sp-h" style={{ overflow: 'hidden', position: 'sticky', top: 20 }}>
+        <div style={{ padding: '18px 20px 0', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span className="lbl">{SPACE_TYPES[cur.type]}</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <h2 id="sp-h" style={{ fontSize: 18 }}>{cur.name}</h2>
+            <Button onClick={() => setForm(cur)} aria-label={`Modifier ${cur.name}`}>Modifier</Button>
+          </div>
+          <span style={{ marginTop: 4 }}>{status(cur, deviceOf[cur.id])}</span>
+        </div>
+        <div role="tablist" aria-label="Fiche" style={{ ...tabBar(18, 20), marginTop: 14 }}>
+          {[['details', 'Détails'], ['box', 'Boîtier'], ['history', 'Historique']].map(([k, label]) => (
+            <button key={k} type="button" role="tab" id={`tab-${k}`} aria-selected={tab === k} aria-controls="sp-panel"
+              onClick={() => setTab(k)} style={tabStyle(tab === k)}>{label}</button>
+          ))}
+        </div>
+        <div role="tabpanel" id="sp-panel" aria-labelledby={`tab-${tab}`}>
+          {tab === 'details' ? (
+            <dl className="fade" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 110px) minmax(0, 1fr)', gap: '10px 12px', margin: 0, padding: '16px 20px 20px', fontSize: 13 }}>
+              <dt className="muted">Description</dt><dd style={{ margin: 0 }}>{cur.description || 'Aucune'}</dd>
+              <dt className="muted">Étage</dt><dd style={{ margin: 0 }}>{floorLabel(cur.floor)}</dd>
+              <dt className="muted">Capacité</dt><dd className="num" style={{ margin: 0 }}>{cur.capacity}</dd>
+              <dt className="muted">Équipements</dt><dd style={{ margin: 0 }}>{cur.equipment?.join(', ') || 'Aucun'}</dd>
+              <dt className="muted">Durées</dt><dd className="num" style={{ margin: 0 }}>{durations(cur)}</dd>
+              <dt className="muted">Boîtier</dt>
+              <dd className="num" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+                {deviceOf[cur.id]
+                  ? <Link to={`/admin/devices?id=${encodeURIComponent(deviceOf[cur.id].id)}`}>{deviceOf[cur.id].id} · {deviceText(deviceOf[cur.id])[0]}</Link>
+                  : pairButton(cur)}
+              </dd>
+              {booking(cur.current_reservation) && <><dt className="muted">En cours</dt><dd style={{ margin: 0 }}>{booking(cur.current_reservation)}</dd></>}
+            </dl>
+          ) : tab === 'box' ? (deviceOf[cur.id]
+            ? <div className="box-flat"><BoxPanel key={deviceOf[cur.id].id} deviceId={deviceOf[cur.id].id} onChanged={refresh} /></div>
+            : (
+              <div className="fade" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '16px 20px 20px', fontSize: 13 }}>
+                <b style={{ fontSize: 14, fontWeight: 500 }}>Pas de boîtier</b>
+                {!!free.length && (
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <select className="input" aria-label="Boîtier à associer" value={pick || free[0].device_id} onChange={(e) => setPick(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
+                      {boxOptions(free)}
+                    </select>
+                    <Button busy={busy} onClick={() => attach(pick || free[0].device_id, cur.id)}>Associer</Button>
+                  </div>
+                )}
+                <span className="muted">Scannez l’étiquette du boîtier</span>
+              </div>
+            )) : <History key={cur.id} space={cur} />}
+        </div>
+      </aside>
+    </div>
   )
 
   return (
     <>
       {header}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-        <Seg role="group" aria-label="Type d’espace">
-          {[['meeting_room', 'Salles de réunion'], ['individual_booth', 'Bulles individuelles']].map(([t, label]) => (
-            <button key={t} type="button" aria-pressed={type === t} onClick={() => { setType(t); setSelId(null) }}>
-              {label} <span className="num" style={{ color: '#8A94A3', marginLeft: 2 }}>{spaces.filter((s) => s.type === t).length}</span>
-            </button>
-          ))}
-        </Seg>
-        <div style={{ position: 'relative', marginLeft: 'auto', maxWidth: '100%' }}>
-          <Icon d={ICONS.search} style={{ position: 'absolute', left: 10, top: 10, color: '#8A94A3' }} />
-          <input className="input" type="search" placeholder="Rechercher" aria-label="Rechercher un espace" value={q}
-            onChange={(e) => setQ(e.target.value)} style={{ width: 220, maxWidth: '100%', paddingLeft: 34 }} />
+      <div role="tablist" aria-label="Salles et bulles" style={tabBar(22)}>
+        {[['add', 'Ajouter un espace'], ['edit', 'Modifier et régler']].map(([k, label]) => (
+          <button key={k} type="button" role="tab" id={`page-${k}`} aria-selected={pageTab === k} aria-controls="page-panel"
+            onClick={() => setPageTab(k)} style={{ ...tabStyle(pageTab === k), fontSize: 14 }}>
+            {label}{k === 'edit' && <span className="num" style={{ color: '#8A94A3', marginLeft: 6 }}>{spaces.length}</span>}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id="page-panel" aria-labelledby={`page-${pageTab}`} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {pageTab === 'add' ? (
+          <AddTab spaces={spaces} free={free} device={inst && !inst.space_id ? device : ''} deviceOf={deviceOf} settings={data.settings} known={known}
+            busy={busy} onAttach={attach} onSaved={land} />
+        ) : waiting ? <Loader label="Chargement de l’espace" /> : (
+          <>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+              <Seg role="group" aria-label="Type d’espace">
+                {[['meeting_room', 'Salles de réunion'], ['individual_booth', 'Bulles individuelles']].map(([t, label]) => (
+                  <button key={t} type="button" aria-pressed={type === t} onClick={() => { setType(t); setSelId(null) }}>
+                    {label} <span className="num" style={{ color: '#8A94A3', marginLeft: 2 }}>{spaces.filter((s) => s.type === t).length}</span>
+                  </button>
+                ))}
+              </Seg>
+              <div style={{ position: 'relative', marginLeft: 'auto', maxWidth: '100%' }}>
+                <Icon d={ICONS.search} style={{ position: 'absolute', left: 10, top: 10, color: '#8A94A3' }} />
+                <input className="input" type="search" placeholder="Rechercher" aria-label="Rechercher un espace" value={q}
+                  onChange={(e) => setQ(e.target.value)} style={{ width: 220, maxWidth: '100%', paddingLeft: 34 }} />
+              </div>
+            </div>
+            {edit}
+          </>
+        )}
+      </div>
+      {drawer}
+    </>
+  )
+}
+
+// « Ajouter un espace »: a new space or a box-less existing one, the box column beside it.
+function AddTab({ spaces, free, device, deviceOf, settings, known, busy, onAttach, onSaved }) {
+  const [box, setBox] = useState(device)
+  const [mode, setMode] = useState('new')
+  const [target, setTarget] = useState(null)
+  return (
+    <div className="cols" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
+        {box && (
+          <Seg role="group" aria-label="Où installer le boîtier" style={{ alignSelf: 'flex-start' }}>
+            {[['new', 'Nouvel espace'], ['existing', 'Espace existant']].map(([m, label]) => (
+              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{label}</button>
+            ))}
+          </Seg>
+        )}
+        {box && mode === 'existing' && (
+          <section className="card rows" aria-labelledby="att-h">
+            <div style={{ padding: '18px 16px 14px' }}>
+              <h2 id="att-h" style={{ fontSize: 17 }}>Associer à un espace existant</h2>
+              <span className="muted" style={{ fontSize: 13 }}>Le boîtier {box} rejoint l’espace choisi.</span>
+            </div>
+            <div role="radiogroup" aria-labelledby="att-h">
+              {[...spaces].sort(byName).map((s) => {
+                const taken = !!deviceOf[s.id] // no direct replacement: OptiSpace detaches the old box first
+                return (
+                  <label key={s.id} className="hl" aria-disabled={taken || undefined}
+                    style={{ gridTemplateColumns: '18px minmax(0, 1fr)', cursor: taken ? 'default' : 'pointer', color: taken ? '#8A94A3' : undefined }}>
+                    <input type="radio" name="att-space" disabled={taken} checked={target === s.id} onChange={() => setTarget(s.id)} style={{ width: 18, height: 18, margin: 0 }} />
+                    <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.4 }}>
+                      <span style={{ fontWeight: 500 }}>{s.name}</span>
+                      <span style={{ fontSize: 12, color: '#8A94A3' }}>{s.code} · {floorLabel(s.floor)} · {SPACE_TYPES[s.type]}</span>
+                      {taken && <span style={{ fontSize: 12 }}>Boîtier encore associé : à détacher par OptiSpace</span>}
+                    </span>
+                  </label>
+                )
+              })}
+              {!spaces.length && <p className="muted hl" style={{ margin: 0 }}>Aucun espace pour l’instant.</p>}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '14px 16px', borderTop: '1px solid #EEF1F5' }}>
+              <Button variant="p" disabled={!target} busy={busy} onClick={() => onAttach(box, target)}>Associer le boîtier</Button>
+            </div>
+          </section>
+        )}
+        {/* Hidden, not unmounted: switching mode or box keeps what the FM typed. */}
+        <div hidden={!!box && mode === 'existing'}>
+          <SpaceForm space={{ type: 'meeting_room' }} settings={settings} known={known} embedded submitLabel="Enregistrer l’espace" onSaved={onSaved}
+            saveRequest={box ? (b) => api.post(`/installations/${encodeURIComponent(box)}/space`, b) : undefined} />
         </div>
       </div>
-
-      {!ofType.length ? (
-        <EmptyState title="Aucun espace de ce type" actions={<Button variant="p" onClick={() => setForm({ type })}>Ajouter un espace</Button>}>
-          Les espaces créés ici apparaissent dans la recherche des employés.
-        </EmptyState>
-      ) : (
-        <div className="cols" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 360px)', gap: 16, alignItems: 'start' }}>
-          <section className="card" aria-label="Espaces" style={{ overflow: 'hidden' }}>
-            <div style={{ overflowX: 'auto' }}>
-              <table className="tbl tbl-stack">
-                <thead><tr><th style={{ paddingLeft: 20 }}>Espace</th><th>Capacité</th><th>Durées</th><th>Boîtier</th><th>Statut</th></tr></thead>
-                <tbody>
-                  {rows.map((s) => {
-                    const device = deviceOf[s.id]
-                    return (
-                      <tr key={s.id} className="row" aria-selected={s.id === cur.id} onClick={() => select(s.id)}>
-                        <td style={{ paddingLeft: 20 }}>
-                          <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.35 }}>
-                            <button type="button" className="link" style={{ fontSize: 14, fontWeight: 500, color: '#0E1726', textAlign: 'left' }}>{s.name}</button>
-                            <span className="muted" style={{ fontSize: 12 }}>{s.code} · {floorLabel(s.floor)}</span>
-                          </span>
-                        </td>
-                        <td className="num" data-l="Capacité">{s.capacity}</td>
-                        <td className="num muted" data-l="Durées" style={{ fontSize: 13 }}>{durations(s)}</td>
-                        <td data-l={device && 'Boîtier'}>{device ? <span style={{ fontSize: 13, color: deviceText(device)[1] }}>{deviceText(device)[0]}</span> : pairButton(s)}</td>
-                        <td>
-                          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                            {status(s, device)}
-                            {booking(s.current_reservation) && <span className="muted" style={{ fontSize: 12 }}>{booking(s.current_reservation)}</span>}
-                          </span>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {!rows.length && <p className="muted" style={{ margin: 0, padding: '28px 20px', textAlign: 'center' }}>Aucun espace ne correspond à « {q.trim()} ».</p>}
-          </section>
-
-          <aside ref={aside} className="card fade" key={cur.id} aria-labelledby="sp-h" style={{ overflow: 'hidden', position: 'sticky', top: 20 }}>
-            <div style={{ padding: '18px 20px 0', display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span className="lbl">{SPACE_TYPES[cur.type]}</span>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <h2 id="sp-h" style={{ fontSize: 18 }}>{cur.name}</h2>
-                <Button onClick={() => setForm(cur)} aria-label={`Modifier ${cur.name}`}>Modifier</Button>
-              </div>
-              <span style={{ marginTop: 4 }}>{status(cur, deviceOf[cur.id])}</span>
-            </div>
-            <div role="tablist" aria-label="Fiche" style={{ display: 'flex', gap: 18, padding: '0 20px', marginTop: 14, borderBottom: '1px solid #E4E8EE' }}>
-              {[['details', 'Détails'], ['history', 'Historique']].map(([k, label]) => (
-                <button key={k} type="button" role="tab" id={`tab-${k}`} aria-selected={tab === k} aria-controls="sp-panel"
-                  onClick={() => setTab(k)} style={tabStyle(tab === k)}>{label}</button>
-              ))}
-            </div>
-            <div role="tabpanel" id="sp-panel" aria-labelledby={`tab-${tab}`}>
-              {tab === 'details' ? (
-                <dl className="fade" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 110px) minmax(0, 1fr)', gap: '10px 12px', margin: 0, padding: '16px 20px 20px', fontSize: 13 }}>
-                  <dt className="muted">Description</dt><dd style={{ margin: 0 }}>{cur.description || 'Aucune'}</dd>
-                  <dt className="muted">Étage</dt><dd style={{ margin: 0 }}>{floorLabel(cur.floor)}</dd>
-                  <dt className="muted">Capacité</dt><dd className="num" style={{ margin: 0 }}>{cur.capacity}</dd>
-                  <dt className="muted">Équipements</dt><dd style={{ margin: 0 }}>{cur.equipment?.join(', ') || 'Aucun'}</dd>
-                  <dt className="muted">Durées</dt><dd className="num" style={{ margin: 0 }}>{durations(cur)}</dd>
-                  <dt className="muted">Boîtier</dt>
-                  <dd className="num" style={{ margin: 0, overflowWrap: 'anywhere' }}>
-                    {deviceOf[cur.id]
-                      ? <Link to={`/admin/devices?id=${encodeURIComponent(deviceOf[cur.id].id)}`}>{deviceOf[cur.id].id} · {deviceText(deviceOf[cur.id])[0]}</Link>
-                      : pairButton(cur)}
-                  </dd>
-                  {booking(cur.current_reservation) && <><dt className="muted">En cours</dt><dd style={{ margin: 0 }}>{booking(cur.current_reservation)}</dd></>}
-                </dl>
-              ) : <History key={cur.id} space={cur} />}
-            </div>
-          </aside>
-        </div>
-      )}
-      {drawer}
-      {/* Assigning a device is reserved to OptiSpace staff, so this explains the way instead of doing it. */}
-      <ConfirmDialog open={!!pair} title={`Associer un boîtier à ${pair?.name ?? ''}`} confirmLabel="Voir les boîtiers" cancelLabel="Fermer"
-        onConfirm={() => navigate('/admin/devices')} onCancel={() => setPair(null)}>
-        L’équipe OptiSpace associe le boîtier à l’espace lors de l’installation. Il apparaît ensuite dans Boîtiers, où vous le descellez pour qu’il mesure la présence.
-      </ConfirmDialog>
-    </>
+      <div className="card box-flat" style={{ overflow: 'hidden' }}>
+        <section className="installation-pad">
+          <label className="field"><span className="lbl">Boîtier de cette salle</span>
+            <select className="input" value={box} onChange={(e) => { setBox(e.target.value); setTarget(null) }} style={{ width: '100%' }}>
+              {boxOptions(free)}
+              <option value="">Aucun pour l’instant</option>
+            </select>
+          </label>
+          {!box && <p className="muted" style={{ margin: '10px 0 0', fontSize: 13 }}>Associez-le plus tard depuis la fiche de l’espace, onglet Boîtier.</p>}
+        </section>
+        {box && <BoxPanel key={box} deviceId={box} pending />}
+      </div>
+    </div>
   )
 }
 

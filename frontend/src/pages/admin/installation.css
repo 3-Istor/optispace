@@ -34,3 +34,11 @@
 .box-steps .is-done{color:#3A4555}.box-steps .is-done span:first-child{background:#1E56D6;color:#fff}
 .box-steps .is-now{color:#0E1726;font-weight:500}.box-steps .is-now span:first-child{background:#EAF0FD;color:#1747B3;box-shadow:inset 0 0 0 1px #BCD0F7}
 @media(max-width:480px){.radar-grid{grid-template-columns:6rem 1fr 4rem}.radar-ticks .t4,.radar-ticks .t6{display:none}}
+/* BoxPanel inside one card (Spaces page): its sections become hairline-separated blocks. */
+.box-flat{container-type:inline-size}
+.box-flat .installation-stack{gap:0}
+.box-flat .installation-stack>.card{border:0;border-radius:0;border-top:1px solid #EEF1F5}
+.box-flat>.installation-stack:first-child>.card:first-child{border-top:0}
+.box-flat .installation-pad{padding:18px 20px}
+.box-flat>.note,.box-flat>.sk-list,.box-flat .installation-stack>.note{margin:16px 20px}
+@container (max-width:420px){.radar-grid{grid-template-columns:6rem 1fr 4rem}.radar-ticks .t4,.radar-ticks .t6{display:none}}
