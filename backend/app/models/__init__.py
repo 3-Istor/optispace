@@ -4,6 +4,7 @@ from app.models.app_settings import AppSettings
 from app.models.app_user import AppUser
 from app.models.assistant import AssistantConversation, AssistantTurn
 from app.models.availability_alert import AvailabilityAlert
+from app.models.company import Company, Subscription
 from app.models.device import Device
 from app.models.device_installation import DeviceInstallation, DeviceCommand
 from app.models.notification import Notification
@@ -22,6 +23,7 @@ __all__ = [
     "AssistantTurn",
     "AvailabilityAlert",
     "Base",
+    "Company",
     "Device",
     "DeviceCommand",
     "DeviceInstallation",
@@ -32,4 +34,5 @@ __all__ = [
     "Reservation",
     "Space",
     "SpaceStatus",
+    "Subscription",
 ]

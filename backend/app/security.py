@@ -1,5 +1,6 @@
 import json
 from functools import lru_cache
+from zoneinfo import ZoneInfo
 
 import jwt
 from fastapi import Depends, Header, HTTPException
@@ -7,9 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.config import get_settings
 from app.database import get_db
 from app.models import AppUser
+
+
+PARIS = ZoneInfo("Europe/Paris")
 
 
 @lru_cache
@@ -84,18 +89,24 @@ def get_app_user(db: Session = Depends(get_db), claims: dict = Depends(acting_cl
     email, name = claims.get("email"), claims.get("name") or claims.get("preferred_username")
     fm = is_fm(claims)
     user = db.scalar(by_sub)
+    now = clock.now()
+    today = now.astimezone(PARIS).date()
     if user is None:
         user = AppUser(keycloak_sub=claims["sub"])
         db.add(user)
-    elif (user.email, user.display_name, user.is_fm, user.organization) == (email, name, fm, organization):
+    elif (user.email, user.display_name, user.is_fm, user.organization) == (email, name, fm, organization) and (
+        user.last_seen_at is not None and user.last_seen_at.astimezone(PARIS).date() == today
+    ):
         return user
     user.email, user.display_name, user.is_fm, user.organization = email, name, fm, organization
+    user.last_seen_at = now
     try:
         db.commit()
     except IntegrityError:
         db.rollback()  # the browser's parallel first requests (or an old pod): another one created the row
         user = db.scalar(by_sub)
         user.email, user.display_name, user.is_fm, user.organization = email, name, fm, organization
+        user.last_seen_at = now
         db.commit()
     return user
 

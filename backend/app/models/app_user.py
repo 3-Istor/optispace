@@ -30,5 +30,7 @@ class AppUser(Base):
     calendar_provider: Mapped[str | None]  # outlook | google | apple | other
     feed_token_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(default=lambda: clock.now())
+    # Written at most once per Paris day, by get_app_user.
+    last_seen_at: Mapped[datetime | None]
 
     __table_args__ = (Index("uq_app_user_feed_token_hash", "feed_token_hash", unique=True),)

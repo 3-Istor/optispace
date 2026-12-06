@@ -1,3 +1,6 @@
+from datetime import timedelta
+
+from sqlalchemy import select
 import pytest
 from fastapi import HTTPException
 
@@ -325,3 +328,19 @@ def test_freed_slot_alerts_only_the_company_of_the_space(client, claims, db):
     booked = client.post("/api/v1/reservations", json={"space_id": str(a1.id), **slot})
     assert client.delete(f"/api/v1/reservations/{booked.json()['id']}").status_code in (200, 204)
     assert available() == 1
+
+
+def test_last_seen_written_once_a_day(client, frozen_clock, db):
+    client.get("/api/v1/me")
+    seen = lambda: db.scalar(select(AppUser.last_seen_at))
+    first = frozen_clock.now
+    db.expire_all()
+    assert seen() == first
+    frozen_clock.now = first + timedelta(hours=1)
+    client.get("/api/v1/me")
+    db.expire_all()
+    assert seen() == first
+    frozen_clock.now = first + timedelta(days=1)
+    client.get("/api/v1/me")
+    db.expire_all()
+    assert seen() == frozen_clock.now
