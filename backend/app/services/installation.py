@@ -11,7 +11,6 @@ from datetime import timedelta
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
 from app import clock
 from app.config import get_settings
@@ -99,17 +98,10 @@ def create_space(db, device_id, organization, body):
         raise DomainError(409, "DEVICE_ALREADY_ASSIGNED")
     space = Space(organization=organization, **body.model_dump())
     db.add(space)
-    lo, hi = booking.duration_bounds(db, space)
-    if lo > hi:
-        raise DomainError(422, "INVALID_SPACE")
-    try:
-        db.flush()
-        device.space_id = space.id  # FM explicitly unseals after checking the installation.
-        alerts.on_space_available(db, space, clock.now())
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise DomainError(409, "SPACE_NAME_TAKEN") from None
+    booking.save_space(db, space)
+    device.space_id = space.id  # FM explicitly unseals after checking the installation.
+    alerts.on_space_available(db, space, clock.now())
+    db.commit()
     return space
 
 
