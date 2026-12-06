@@ -67,6 +67,22 @@ export function BoxPanel({ deviceId, device, onChanged, pending = false }) {
   </div>
 }
 
+// Wi-Fi and radar only, for pages that already show the box header (Boîtiers). Commands go straight to the box.
+export function BoxControls({ deviceId }) {
+  const load = useCallback(() => api.get(pathFor(deviceId)), [deviceId])
+  const { data: d, error, refresh } = usePolling(load, 3000)
+  if (!d || d.device_id !== deviceId) {
+    if (error?.status === 404) return <p className="note">Contrôle à distance non activé : à préparer par OptiSpace</p>
+    return error ? <p role="alert" className="note">{errorText(error)}</p> : <Loader label="Recherche du boîtier" />
+  }
+  const stale = !!error
+  return <div className="installation-stack">
+    {!remoteUp(d, stale) && <p role="status" className="note">{UNAVAILABLE}</p>}
+    <Connection device={d} stale={stale} refresh={refresh} />
+    <Radar device={d} stale={stale} refresh={refresh} />
+  </div>
+}
+
 function CommandFeedback({ command }) {
   if (!command) return null
   return <p className="note" role="status">{command.error_code ? errorText({ code: command.error_code }) : command.status === 'succeeded' && command.kind === 'set_wifi' ? 'Wi-Fi connecté.' : COMMAND_STATUS[command.status] ?? command.status}</p>

@@ -5,6 +5,7 @@ import { useRoute } from '../../router.jsx'
 import { fmtAgo } from '../../time.js'
 import { usePolling } from '../../usePolling.js'
 import { Button } from '../../ui/Button.jsx'
+import { BoxControls } from './Installation.jsx'
 import { ConfirmDialog } from '../../ui/ConfirmDialog.jsx'
 import { EmptyState } from '../../ui/EmptyState.jsx'
 import { Icon, ICONS } from '../../ui/Icon.jsx'
@@ -256,6 +257,7 @@ export function Devices({ me }) {
               </>
             )}
           </div>
+          {!staff && cur.space && <div className="box-flat" style={{ borderTop: '1px solid #EEF1F5' }}><BoxControls key={cur.id} deviceId={cur.id} /></div>}
         </section>
       </div>
 
