@@ -16,6 +16,7 @@ const distance = (gate, cm) => `${(gate * cm / 100).toLocaleString('fr-FR', { ma
 const COMMAND_STATUS = { pending: 'En attente…', running: 'Application en cours…',
   succeeded: 'Réglages mis à jour.', expired: 'Délai dépassé. Réessayez.', failed: 'Le réglage a échoué.' }
 const STEPS = ['Wi-Fi', 'Portée', 'Desceller']
+const remoteUp = (d, stale) => d.online && !stale && d.control_ready
 const UNAVAILABLE = 'Contrôle à distance indisponible'
 
 // Remote-control panel of one prepared box; the caller owns the space form and the layout.
@@ -31,7 +32,7 @@ export function BoxPanel({ deviceId, onChanged, pending = false }) {
   }
   const stale = !!error
   const state = deviceState({ online: d.telemetry_online, seal: d.seal, space: d.space_id })
-  const step = !d.online ? 0 : !Object.keys(d.radar_configs ?? {}).length ? 1 : 2
+  const step = !d.online ? 0 : !Object.keys(d.radar_configs ?? {}).length ? 1 : d.space_id && d.seal !== 'sealed' ? 3 : 2
   const canUnseal = d.space_id && d.seal === 'sealed'
   async function unseal() {
     setBusy(true)
@@ -78,7 +79,7 @@ function Connection({ device, stale, refresh }) {
   const dialog = useRef(null)
   const searched = useRef(false)
   const active = ['pending', 'running'].includes(device.command?.status)
-  const online = device.online && !stale && device.control_ready
+  const online = remoteUp(device, stale)
   const scanning = requestingScan || (device.command?.kind === 'scan_wifi' && active)
   const networks = device.wifi_networks ?? []
   async function scan() {
@@ -131,7 +132,7 @@ function Radar({ device, stale, refresh }) {
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const active = ['pending', 'running'].includes(device.command?.status)
-  const online = device.online && !stale && device.control_ready && device.radar_ids.includes(id)
+  const online = remoteUp(device, stale) && device.radar_ids.includes(id)
   const failed = device.radar_read_required.includes(id)
   useEffect(() => setDraft(null), [id, snapshot?.revision, snapshot?.gate_cm])
   const gates = draft ?? (snapshot ? [snapshot.config.moving_max_gate, snapshot.config.stationary_max_gate] : [2, 2])
@@ -154,7 +155,7 @@ function Radar({ device, stale, refresh }) {
         <div className="radar-ticks" aria-hidden="true">{[2, 4, 6, 8].map(g => <span key={g} className={`t${g}`} style={{ '--p': (g - 2) / 6 }}>{distance(g, snapshot.gate_cm)}</span>)}</div></Fragment>)}</div></div>
       <p className="muted">Pas de réglage : {snapshot.gate_cm} cm.</p></>
       : <p className="note">{snapshot ? 'Résolution inconnue : application en mètres indisponible.' : 'Relisez les réglages avant de modifier la portée.'}</p>}
-    {!online && <p className="note">{device.online && !stale && device.control_ready ? 'Le boîtier doit déclarer un radar UART disponible.' : UNAVAILABLE}</p>}
+    {!online && <p className="note">{remoteUp(device, stale) ? 'Le boîtier doit déclarer un radar UART disponible.' : UNAVAILABLE}</p>}
     {['read_radar', 'set_range'].includes(device.command?.kind) && <CommandFeedback command={device.command} />}
     <div className="actions"><Button disabled={!online || busy || active} busy={busy} onClick={() => send('read_radar')}>Relire les réglages</Button>
       <Button variant="p" disabled={!online || busy || active || failed || !changed || !snapshot?.gate_cm} onClick={() => setConfirm(true)}>Appliquer au boîtier</Button></div>

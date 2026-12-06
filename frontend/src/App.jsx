@@ -17,6 +17,13 @@ import { Loader } from './ui/Loader.jsx'
 import { Shell } from './ui/Shell.jsx'
 import { Toaster } from './ui/Toast.jsx'
 
+// Old NFC links keep working: the box panel now lives in Spaces.
+function Redirect({ to }) {
+  useEffect(() => navigate(to, { replace: true }), [to])
+  return null
+}
+function InstallRedirect() { return <Redirect to={'/admin/spaces' + location.search} /> }
+
 // path -> page component, rendered as <Page me={me} setMe={setMe} />.
 const ROUTES = { '/': Reserve, '/reservations': MyReservations, '/profile': Profile }
 // Served to role facility_manager only (the backend enforces it anyway); /admin/* is a 403 page for employees, not found for staff.
@@ -26,13 +33,6 @@ const FM_ROUTES = {
   '/admin/install': InstallRedirect,
   '/admin': Dashboard, '/admin/spaces': Spaces, '/admin/devices': Devices, '/admin/settings': Settings, '/admin/profile': Profile,
 }
-
-// Old NFC links keep working: the box panel now lives in Spaces.
-function Redirect({ to }) {
-  useEffect(() => navigate(to, { replace: true }), [to])
-  return null
-}
-const InstallRedirect = () => <Redirect to={'/admin/spaces' + location.search} />
 
 // GET /me failure -> what to show. A 401 that survives one reload means the gateway does not pass the token.
 const FAILURE = { 0: 'offline', 401: 'unauthenticated', 403: 'forbidden' }
