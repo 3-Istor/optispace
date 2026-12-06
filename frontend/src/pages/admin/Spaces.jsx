@@ -13,7 +13,7 @@ import { PageHeader } from '../../ui/Shell.jsx'
 import { StatusBadge } from '../../ui/StatusBadge.jsx'
 import { Stepper } from '../../ui/Stepper.jsx'
 import { toast } from '../../ui/Toast.jsx'
-import { BoxPanel } from './Installation.jsx'
+import { BoxPanel, BoxState } from './Installation.jsx'
 
 const load = async () => {
   const [spaces, devices, settings, installations] = await Promise.all([api.get('/spaces'), api.get('/devices'), api.get('/settings'), api.get('/installations')])
@@ -45,20 +45,17 @@ const durations = (s) => `${fmtDuration(s.min_duration_min)} à ${fmtDuration(s.
   + (s.min_duration_override == null && s.max_duration_override == null ? ' (par défaut)' : '')
 
 // A space with no device has no measured state: grey "Sans boîtier" instead of "Hors ligne".
+// A box that does not measure (offline, sealed) shows its own state, rendered as in BoxPanel.
 const status = (s, device) => (s.is_active === false
   ? <StatusBadge state="sealed">Hors service</StatusBadge>
   : !device ? <StatusBadge state="sealed">Sans boîtier</StatusBadge>
-    : <StatusBadge state={s.space_state} releaseAt={s.current_reservation?.release_at} />)
+    : deviceState(device) !== 'active' ? <BoxState state={deviceState(device)} />
+      : <StatusBadge state={s.space_state} releaseAt={s.current_reservation?.release_at} />)
 
 // "Camille Martin · 14:00 à 15:00" for the current reservation (booker_name is sent to Facility managers only).
 function booking(r) {
   if (!r) return null
   return [r.booker_name, r.start_at && `${fmtTime(r.start_at)} à ${fmtTime(r.end_at)}`].filter(Boolean).join(' · ') || null
-}
-
-function deviceText(d) {
-  const st = deviceState(d)
-  return [DEVICE_STATES[st][0], st === 'offline' ? '#B4232A' : st === 'active' ? '#3A4555' : '#8A4A0E']
 }
 
 const tabStyle = (on) => ({
@@ -79,7 +76,7 @@ export function Spaces() {
   const [picked, setType] = useState(null)
   const [q, setQ] = useState('')
   const [selId, setSelId] = useState(query.get('id')) // ?id= opens that space, as the dashboard tiles do
-  const [landing, setLanding] = useState(null) // space just saved or attached, until the refresh lists it
+  const [landing, setLanding] = useState(null) // {id, box} just saved or attached, until the refresh shows it
   const aside = useRef(null)
   const type = picked ?? data?.spaces.find((s) => s.id === selId)?.type ?? 'meeting_room'
   const [tab, setTab] = useState('details')
@@ -89,12 +86,14 @@ export function Spaces() {
   const warned = useRef(false)
 
   const inst = device ? data?.installations.find((i) => i.device_id === device) : undefined
+  // A box placed before NFC installation has no installation row, only a device.
+  const placedIn = inst?.space_id ?? (device && data?.devices.find((d) => d.id === device)?.space?.id)
   if (data && !pageTab) {
     const asked = query.get('tab')
     setPageTab(['add', 'edit'].includes(asked) ? asked : (inst && !inst.space_id) || !data.spaces.length ? 'add' : 'edit')
-    if (inst?.space_id) { setSelId(inst.space_id); setTab('box') }
+    if (placedIn) { setSelId(placedIn); setTab('box') }
   }
-  const unknown = !!(device && data && !inst)
+  const unknown = !!(device && data && !inst && !placedIn)
   useEffect(() => {
     if (unknown && !warned.current) { warned.current = true; toast(errorText({ code: 'DEVICE_NOT_FOUND' }), 'err') }
   }, [unknown])
@@ -114,19 +113,22 @@ export function Spaces() {
   const needle = q.trim().toLowerCase()
   const rows = ofType.filter((s) => s.name.toLowerCase().includes(needle))
   const cur = ofType.find((s) => s.id === selId) ?? rows[0] ?? ofType[0]
-  const waiting = landing && landing === selId && !spaces.some((s) => s.id === landing)
+  const landed = landing && spaces.some((s) => s.id === landing.id) && (!landing.box || deviceOf[landing.id])
+  if (landed) setLanding(null)
+  const waiting = landing && !landed && landing.id === selId
+  const chosen = free.some((i) => i.device_id === pick) ? pick : free[0]?.device_id
   // On a phone the sheet sits under the list: bring it into view.
   const select = (id) => { setSelId(id); setTimeout(() => aside.current?.scrollIntoView({ block: 'nearest' })) }
   const pairButton = (s) => (
     <Button onClick={(e) => { e.stopPropagation(); select(s.id); setTab('box') }}>Associer un boîtier</Button>
   )
-  // After a save or an attach: that space, sub-tab Boîtier.
-  const land = (saved) => {
-    setPageTab('edit'); setType(saved.type); setSelId(saved.id); setTab('box'); setQ(''); setLanding(saved.id); refresh()
+  // After a save or an attach: that space, sub-tab Boîtier. box: wait until /devices lists the box too.
+  const land = (saved, box) => {
+    setPageTab('edit'); setType(saved.type); setSelId(saved.id); setTab('box'); setQ(''); setLanding({ id: saved.id, box }); refresh()
   }
   async function attach(box, spaceId) {
     setBusy(true)
-    try { land(await attachBox(box, spaceId)); toast('Boîtier associé.') } catch (e) { toast(errorText(e), 'err') } finally { setBusy(false) }
+    try { land(await attachBox(box, spaceId), true); toast('Boîtier associé.') } catch (e) { toast(errorText(e), 'err') } finally { setBusy(false) }
   }
 
   const drawer = form && (
@@ -140,10 +142,10 @@ export function Spaces() {
     </EmptyState>
   ) : (
     <div className="cols" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 360px)', gap: 16, alignItems: 'start' }}>
-      <section className="card" aria-label="Espaces" style={{ overflow: 'hidden' }}>
+      <section className="card sp-list" aria-label="Espaces" style={{ overflow: 'hidden' }}>
         <div style={{ overflowX: 'auto' }}>
           <table className="tbl tbl-stack">
-            <thead><tr><th style={{ paddingLeft: 20 }}>Espace</th><th>Capacité</th><th>Durées</th><th>Boîtier</th><th>Statut</th></tr></thead>
+            <thead><tr><th style={{ paddingLeft: 20 }}>Espace</th><th>Capacité</th><th className="c-dur">Durées</th><th>Boîtier</th><th>Statut</th></tr></thead>
             <tbody>
               {rows.map((s) => {
                 const device = deviceOf[s.id]
@@ -156,8 +158,8 @@ export function Spaces() {
                       </span>
                     </td>
                     <td className="num" data-l="Capacité">{s.capacity}</td>
-                    <td className="num muted" data-l="Durées" style={{ fontSize: 13 }}>{durations(s)}</td>
-                    <td data-l={device && 'Boîtier'}>{device ? <span style={{ fontSize: 13, color: deviceText(device)[1] }}>{deviceText(device)[0]}</span> : pairButton(s)}</td>
+                    <td className="num muted c-dur" data-l="Durées" style={{ fontSize: 13 }}>{durations(s)}</td>
+                    <td data-l={device && 'Boîtier'}>{device ? <span className="num muted" style={{ fontSize: 13 }}>{device.id}</span> : pairButton(s)}</td>
                     <td>
                       <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                         {status(s, device)}
@@ -199,7 +201,7 @@ export function Spaces() {
               <dt className="muted">Boîtier</dt>
               <dd className="num" style={{ margin: 0, overflowWrap: 'anywhere' }}>
                 {deviceOf[cur.id]
-                  ? <Link to={`/admin/devices?id=${encodeURIComponent(deviceOf[cur.id].id)}`}>{deviceOf[cur.id].id} · {deviceText(deviceOf[cur.id])[0]}</Link>
+                  ? <Link to={`/admin/devices?id=${encodeURIComponent(deviceOf[cur.id].id)}`}>{deviceOf[cur.id].id} · {DEVICE_STATES[deviceState(deviceOf[cur.id])][0]}</Link>
                   : pairButton(cur)}
               </dd>
               {booking(cur.current_reservation) && <><dt className="muted">En cours</dt><dd style={{ margin: 0 }}>{booking(cur.current_reservation)}</dd></>}
@@ -211,10 +213,10 @@ export function Spaces() {
                 <b style={{ fontSize: 14, fontWeight: 500 }}>Pas de boîtier</b>
                 {!!free.length && (
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <select className="input" aria-label="Boîtier à associer" value={pick || free[0].device_id} onChange={(e) => setPick(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
+                    <select className="input" aria-label="Boîtier à associer" value={chosen} onChange={(e) => setPick(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
                       {boxOptions(free)}
                     </select>
-                    <Button busy={busy} onClick={() => attach(pick || free[0].device_id, cur.id)}>Associer</Button>
+                    <Button busy={busy} onClick={() => attach(chosen, cur.id)}>Associer</Button>
                   </div>
                 )}
                 <span className="muted">Scannez l’étiquette du boîtier</span>
@@ -267,7 +269,8 @@ export function Spaces() {
 
 // « Ajouter un espace »: a new space or a box-less existing one, the box column beside it.
 function AddTab({ spaces, free, device, deviceOf, settings, known, busy, onAttach, onSaved }) {
-  const [box, setBox] = useState(device)
+  const [boxPick, setBox] = useState(device)
+  const box = free.some((i) => i.device_id === boxPick) ? boxPick : '' // a box attached meanwhile drops out
   const [mode, setMode] = useState('new')
   const [target, setTarget] = useState(null)
   return (
@@ -310,7 +313,7 @@ function AddTab({ spaces, free, device, deviceOf, settings, known, busy, onAttac
         )}
         {/* Hidden, not unmounted: switching mode or box keeps what the FM typed. */}
         <div hidden={!!box && mode === 'existing'}>
-          <SpaceForm space={{ type: 'meeting_room' }} settings={settings} known={known} embedded submitLabel="Enregistrer l’espace" onSaved={onSaved}
+          <SpaceForm space={{ type: 'meeting_room' }} settings={settings} known={known} embedded submitLabel="Enregistrer l’espace" onSaved={(s) => onSaved(s, !!box)}
             saveRequest={box ? (b) => api.post(`/installations/${encodeURIComponent(box)}/space`, b) : undefined} />
         </div>
       </div>

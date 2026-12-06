@@ -293,6 +293,7 @@ dialog.voice{width:min(400px,calc(100% - 32px));padding:20px 20px 14px}
   /* The menu lies over the page instead of pushing it down. */
   .side-nav{position:absolute;top:100%;left:0;right:0;height:calc(100dvh - 100%);box-sizing:border-box;padding:16px;overflow:auto;overscroll-behavior:contain;background:#FBFBFC;border-top:1px solid #E4E8EE;animation:rise var(--t2) var(--e-out)}
   .cols-2{grid-template-columns:1fr}
+  .seg button{height:38px}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(3,1fr);background:#FFFFFF;border-top:1px solid #E4E8EE;padding-bottom:env(safe-area-inset-bottom)}
   .tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:58px;padding-top:6px;box-sizing:border-box;font-size:11px;font-weight:500;color:#5B6676;transition:color var(--t1) linear}
   .tabs a[aria-current="page"]{color:#0E1726}
@@ -313,10 +314,13 @@ dialog.voice{width:min(400px,calc(100% - 32px));padding:20px 20px 14px}
   .now-r>.actions>.btn{flex:1 1 auto}
 }
 
-/* Spaces table: columns on a wide screen, one stacked block per space on a phone (same card, hairlines) */
+/* Spaces table: columns when the list is wide, one stacked block per space when narrow (same card, hairlines).
+   Container queries: the list shares the row with the sheet, so the viewport says little about its width. */
+.sp-list{container-type:inline-size}
 .tbl-stack{min-width:640px}
 .tbl-stack td{white-space:nowrap}
-@media (max-width:640px){
+@container (min-width:521px) and (max-width:720px){.tbl-stack{min-width:0}.tbl-stack .c-dur{display:none}}
+@container (max-width:520px){
   .tbl-stack{min-width:0}
   .tbl-stack,.tbl-stack tbody{display:block}
   .tbl-stack thead{display:none}
@@ -348,7 +352,7 @@ dialog.drawer-wide{width:600px}
 @media (max-width:640px),(pointer:coarse){
   .btn,.input,.chip,.nav-i{height:38px}
   .step,.bell>summary,.icon-btn,.toast-x{width:38px;height:38px}
-  .seg button{height:32px}
+  .seg button{height:38px}
 }
 /* Phones: tighter page, and the Réserver rows show chips instead of the strip */
 @media (max-width:640px){
