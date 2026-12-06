@@ -8,21 +8,27 @@ import asyncio
 import hashlib
 import ipaddress
 import json
+import logging
 import secrets
 import socket
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urljoin
+from zoneinfo import ZoneInfo
 
 import httpx
 import icalendar
+from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import clock
+from app.config import get_settings
 from app.errors import DomainError
 from app.models import AppUser, Reservation, Space
 from app.models.enums import ReservationStatus
@@ -41,6 +47,14 @@ _workers = threading.BoundedSemaphore(1)
 _dns = ThreadPoolExecutor(max_workers=4)
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
 COMPATIBLE = ipaddress.ip_network("::/96")
+PARIS = ZoneInfo("Europe/Paris")
+LEGACY = ("https://", "webcal://")  # plaintext stored before the key existed; a Fernet token starts with gAAAAA
+CACHE_TTL = timedelta(seconds=600)
+CACHE_DAYS = 9
+# ponytail: per-pod memory cache, share it (DB/Redis) if replicas > 1 matter
+_cache: dict = {}  # user_id: (url_hash, window_start, window_end, spans, expires_at)
+_cache_lock = threading.Lock()
+log = logging.getLogger(__name__)
 
 
 def _public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -124,16 +138,71 @@ def _expand(body: bytes, start: datetime, end: datetime) -> list[tuple[datetime,
 
 
 def fetch_busy(
-    url: str, start: datetime, end: datetime, *, transport: httpx.AsyncBaseTransport | None = None,
+    url: str, start: datetime, end: datetime, *, transport: httpx.AsyncBaseTransport | None = None, user=None,
 ) -> list[tuple[datetime, datetime]]:
     """Busy slots of the iCalendar at `url` between `start` and `end`, sorted, aware UTC.
     Sync on purpose (routes are sync, so this runs in a worker thread): one deadline covers DNS, every hop,
     headers and body."""
+    began = time.perf_counter()
     try:
         body = asyncio.run(asyncio.wait_for(_download(url, transport), TIMEOUT_S))
     except TimeoutError:
         raise DomainError(502, "CALENDAR_UNREACHABLE") from None
-    return _expand(body, start, end)
+    downloaded = time.perf_counter()
+    spans = _expand(body, start, end)
+    # WARNING: root logging stays at WARNING on the platform. Never the URL: it is a read key to the calendar.
+    log.warning("calendar fetch user=%s bytes=%d download_ms=%d parse_ms=%d", user, len(body),
+                (downloaded - began) * 1000, (time.perf_counter() - downloaded) * 1000)
+    return spans
+
+
+def cached_busy(user_id, url: str, start: datetime, end: datetime) -> list[tuple[datetime, datetime]]:
+    """fetch_busy, with one download per user covering [start of today in Paris, +9 days) for CACHE_TTL."""
+    now = clock.now()
+    window_start = now.astimezone(PARIS).replace(hour=0, minute=0, second=0, microsecond=0)
+    window_start, window_end = (window_start.astimezone(timezone.utc),
+                                (window_start + timedelta(days=CACHE_DAYS)).astimezone(timezone.utc))
+    if not window_start <= start < end <= window_end:
+        return fetch_busy(url, start, end, user=user_id)
+    url_hash = hashlib.sha256(url.encode()).hexdigest()
+    with _cache_lock:
+        entry = _cache.get(user_id)
+    if entry and entry[:3] == (url_hash, window_start, window_end) and now < entry[4]:
+        spans = entry[3]
+    else:
+        spans = fetch_busy(url, window_start, window_end, user=user_id)
+        with _cache_lock:
+            _cache[user_id] = (url_hash, window_start, window_end, spans, now + CACHE_TTL)
+    return [(s, e) for s, e in spans if s < end and e > start]
+
+
+def forget(user_id) -> None:
+    with _cache_lock:
+        _cache.pop(user_id, None)
+
+
+def _cipher() -> Fernet:
+    try:
+        return Fernet(get_settings().calendar_key.get_secret_value().encode())
+    except (ValueError, TypeError):
+        raise DomainError(503, "CALENDAR_UNAVAILABLE") from None
+
+
+def seal_url(url: str) -> str:
+    return _cipher().encrypt(url.encode()).decode()
+
+
+def stored_url(user: AppUser) -> str:
+    """The user's calendar URL. Legacy plaintext is sealed in place when a key is set; the caller commits."""
+    value = user.calendar_url
+    if value.lower().startswith(LEGACY):
+        if get_settings().calendar_key.get_secret_value():
+            user.calendar_url = seal_url(value)
+        return value
+    try:
+        return _cipher().decrypt(value.encode()).decode()
+    except InvalidToken:
+        raise DomainError(503, "CALENDAR_UNAVAILABLE") from None
 
 
 def token_hash(token: str) -> str:

@@ -238,6 +238,19 @@ valide et URL HTTPS. Aucun flash ni déploiement automatique. Pour une recette
 logicielle, `simulator/control.py` simule le protocole sur localhost seulement
 (jeton de test dans `DEVICE_CONTROL_TOKEN`) ; aucun essai physique n’est prouvé.
 
+## Agenda personnel : clé `CALENDAR_KEY`
+
+L’adresse iCal secrète d’un utilisateur donne accès en lecture à tout son agenda :
+`app_user.calendar_url` n’en garde que le jeton Fernet. Provisionner
+`CALENDAR_KEY` dans Vault (clé Fernet, distincte de `DEVICE_COMMAND_KEY`), la
+même sur tous les pods ; la changer rend illisibles les agendas déjà liés
+(503 `CALENDAR_UNAVAILABLE`, l’utilisateur relie son agenda). Sans clé, lier un
+agenda répond 503 ; une adresse en clair enregistrée avant la clé reste lue, puis
+est chiffrée sur place à la première lecture une fois la clé posée. Les créneaux
+occupés sont gardés 10 min en mémoire par pod (fenêtre : aujourd’hui à Paris
++ 9 jours). Chaque téléchargement écrit une ligne WARNING
+`calendar fetch user=… bytes=… download_ms=… parse_ms=…`, jamais l’adresse.
+
 ## Documentation interactive
 
 Une fois le backend démarré, ouvrez :

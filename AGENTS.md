@@ -169,6 +169,8 @@ the plugin `cnp@cnp-agent-kit`.
   `X-Device-Token`, never the shared telemetry key. Keep `DEVICE_COMMAND_KEY`
   (Fernet, Vault) stable across pods while Wi-Fi commands are queued. NFC
   installation flow: README, section IOT-104.
+- `app_user.calendar_url` holds a Fernet token (`CALENDAR_KEY`), never the URL: read it with
+  `calendar.stored_url`, and never log or return the URL, it is a read key to the user's calendar.
 
 - Alembic autogenerate reads a renamed column as a drop plus an add. Rewrite it
   before it ships (see `.claude/rules/migrations.md`).
