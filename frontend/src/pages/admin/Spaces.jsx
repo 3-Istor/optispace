@@ -317,7 +317,7 @@ function History({ space }) {
 }
 
 // Create/edit drawer. f.min/max_duration_min hold the overrides sent: null follows the type's default (Paramètres).
-export function SpaceForm({ space, settings, known, onClose, onSaved, embedded = false, saveRequest }) {
+export function SpaceForm({ space, settings, known, onClose, onSaved, embedded = false, saveRequest, submitLabel = 'Enregistrer' }) {
   const ref = useRef(null)
   const fileRef = useRef(null)
   const [analysing, setAnalysing] = useState(false)
@@ -400,27 +400,39 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
           {!embedded && <button type="button" className="btn btn-g icon-btn" style={{ width: 32, height: 32 }} aria-label="Fermer" onClick={close}><Icon d={ICONS.close} /></button>}
         </div>
         <div className="drawer-b">
-          {isNew && <div className="field">
+          {isNew && <div className="photo-card">
             <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={fromPhoto} />
-            <Button onClick={() => fileRef.current.click()} disabled={analysing} style={{ alignSelf: 'flex-start' }}>
-              {analysing ? 'Analyse de la photo…' : 'Remplir depuis une photo'}
-            </Button>
-            <span className="muted" style={{ fontSize: 12, lineHeight: 1.45 }}>Évitez les personnes dans le cadre : la photo est envoyée à Anthropic et n’est pas conservée.</span>
+            <svg viewBox="0 0 88 64" width="88" height="64" role="img" aria-label="Salle de réunion illustrée">
+              <rect x="6" y="6" width="76" height="52" rx="6" fill="#C2D5FA" />
+              <rect x="22" y="30" width="44" height="10" rx="3" fill="#1E56D6" />
+              <path d="M28 40v10M60 40v10" stroke="#0E1726" strokeWidth="2.5" strokeLinecap="round" />
+              <path d="M30 22h6M42 22h6M54 22h6" stroke="#0E1726" strokeWidth="2.5" strokeLinecap="round" />
+            </svg>
+            <div>
+              <small>Moins de saisie</small>
+              <h3>Commencez par une photo.</h3>
+              <p>Capacité, équipements et description proposés à partir de la salle.</p>
+              <Button onClick={() => fileRef.current.click()} disabled={analysing}>{analysing ? 'Analyse de la photo…' : 'Prendre une photo'}</Button>
+              <p className="fine">Évitez les personnes dans le cadre : la photo est envoyée à Anthropic et n’est pas conservée.</p>
+            </div>
           </div>}
           {aiNote && <span role="status" style={{ fontSize: 13, lineHeight: 1.45, color: '#B45309' }}>Proposé par l’IA à partir de la photo : vérifiez avant d’enregistrer.</span>}
           <label className="field"><span className="lbl">Nom</span>
             <input className="input" value={f.name} maxLength={80} placeholder="Ex. Cervin" aria-invalid={err && !f.name.trim() ? true : undefined}
               onChange={(e) => set({ name: e.target.value })} style={{ width: '100%', borderColor: err && !f.name.trim() ? '#D63F45' : undefined }} />
           </label>
-          <div className="pair">
-            <div className="field" role="group" aria-labelledby="sf-type">
-              <span className="lbl" id="sf-type">Type</span>
-              <Seg style={{ alignSelf: 'flex-start' }}>
-                {Object.entries(SPACE_TYPES).map(([t, label]) => (
-                  <button key={t} type="button" aria-pressed={f.type === t} onClick={() => set({ type: t })}>{label}</button>
-                ))}
-              </Seg>
+          <div className="field" role="group" aria-labelledby="sf-type">
+            <span className="lbl" id="sf-type">Type</span>
+            <div className="type-btns">
+              {[['meeting_room', 'Salle de réunion', `Plusieurs personnes, durée par défaut ${fmtDuration(dMin)} à ${fmtDuration(dMax)}`],
+                ['individual_booth', 'Bulle individuelle', 'Une personne, appels et travail au calme']].map(([t, label, hint]) => (
+                <button key={t} type="button" aria-pressed={f.type === t} onClick={() => set({ type: t })}>
+                  <b>{label}</b><small>{hint}</small>
+                </button>
+              ))}
             </div>
+          </div>
+          <div className="pair">
             <label className="field"><span className="lbl">Capacité</span>
               <input className="input num" type="number" min={1} step={1} required value={f.capacity}
                 onChange={(e) => set({ capacity: e.target.value })} style={{ width: '100%' }} />
@@ -430,14 +442,14 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
                 {[...new Set([...FLOORS, f.floor])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{floorLabel(n)}</option>)}
               </select>
             </label>
-            <div className="field">
-              <span className="lbl">Statut</span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 10, height: 36 }}>
-                <button type="button" role="switch" className="tog" aria-checked={f.is_active} aria-label="Espace actif"
-                  style={{ background: f.is_active ? '#1E56D6' : '#C9D0DA' }} onClick={() => set({ is_active: !f.is_active })}><span /></button>
-                <span style={{ fontWeight: 500 }}>{f.is_active ? 'Actif' : 'Hors service'}</span>
-              </span>
-            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button type="button" role="switch" className="tog" aria-checked={f.is_active} aria-label="Ouvert à la réservation"
+              style={{ background: f.is_active ? '#1E56D6' : '#C9D0DA', flex: 'none' }} onClick={() => set({ is_active: !f.is_active })}><span /></button>
+            <span style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ fontWeight: 500 }}>Ouvert à la réservation</span>
+              <span className="muted" style={{ fontSize: 12 }}>Décochez pour fermer la salle sans la supprimer.</span>
+            </span>
           </div>
           {!f.is_active && <span className="muted" style={{ fontSize: 12, lineHeight: 1.45, marginTop: -6 }}>Un espace hors service n’apparaît plus dans la recherche et n’accepte plus de réservation. Les réservations existantes sont conservées.</span>}
           <label className="field"><span className="lbl">Description</span>
@@ -483,7 +495,7 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
         </div>
         <div className="drawer-f">
           {!embedded && <Button onClick={close}>Annuler</Button>}
-          <Button variant="p" type="submit" busy={busy}>Enregistrer</Button>
+          <Button variant="p" type="submit" busy={busy}>{submitLabel}</Button>
         </div>
       </form>
     </Frame>

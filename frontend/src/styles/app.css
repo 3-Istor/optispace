@@ -523,3 +523,16 @@ dialog.modal.cal[open]{display:flex;flex-direction:column;max-height:calc(100dvh
 .wk-lg i.wk-busy{background:repeating-linear-gradient(135deg,#5B6575 0 6px,#66707F 6px 12px)}
 .cal-lg{display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px}
 .cal-lg i{width:14px;height:10px;border:1.5px dashed #64748B;border-radius:3px;box-sizing:border-box}
+
+/* Space form: photo card (tinted block, no border), type buttons. */
+.photo-card{display:flex;gap:16px;align-items:center;padding:14px 16px;border-radius:8px;background:#EAF0FD}
+.photo-card svg{flex:none}
+.photo-card small{display:block;font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#5B6676}
+.photo-card h3{font:600 17px/1.25 Sora,sans-serif;margin:4px 0}
+.photo-card p{margin:0 0 10px;color:#5B6676;font-size:13.5px}
+.photo-card p.fine{margin:8px 0 0;font-size:12px}
+.type-btns{display:grid;gap:8px}
+.type-btns button{font:inherit;display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left;width:100%;min-height:38px;padding:10px 12px;border:1px solid #D5DAE1;border-radius:6px;background:#fff;color:#0E1726;cursor:pointer;transition:background-color var(--t1) linear,border-color var(--t1) linear}
+.type-btns button small{color:#5B6676;font-size:12.5px}
+.type-btns button[aria-pressed=true]{border-color:#1E56D6;background:#EAF0FD;color:#123A8F}
+@media (max-width:640px){.photo-card{flex-direction:column;align-items:flex-start}}
