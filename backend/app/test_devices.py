@@ -271,7 +271,7 @@ NAME = "Atlas Confidentiel"
 
 def test_staff_never_gets_space_names(client, db, claims):
     space = make_space_with_device(db, name=NAME)
-    spare = make_space_with_device(db, name="Autre", device=False)
+    spare = make_space_with_device(db, name=NAME, organization="demo-b", device=False)
     db.add(Device(id="esp32-AAAAAAAAAAAA", space_id=None))
     db.commit()
     claims.update(groups=["project-admins"], organization=[])
@@ -285,6 +285,7 @@ def test_staff_never_gets_space_names(client, db, claims):
     item = next(d for d in devs if d["space"] and d["space"]["id"] == str(space.id))
     assert item["space"]["code"] == "S-" + space.id.hex[:6].upper()
     assert item["space"]["name"] is None
+    assert patched["space"]["name"] is None
     assert patched["space"]["code"] == "S-" + spare.id.hex[:6].upper()
 
 

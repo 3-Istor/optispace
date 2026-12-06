@@ -73,4 +73,4 @@ def heartbeats(db, space, presence: Presence, start: datetime, end: datetime) ->
 
 def assert_no_space_name(response_json, name: str) -> None:
     """Leak check: a staff response must not carry a customer's room name anywhere."""
-    assert name not in json.dumps(response_json)
+    assert name not in json.dumps(response_json, ensure_ascii=False)

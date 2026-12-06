@@ -36,7 +36,7 @@ const since = (iso) => `depuis ${fmtAgo(iso).replace(/^(il y a|à) /, '')}`
 // every company, so their options are grouped by organization instead of by type.
 function SpaceSelect({ device, devices, spaces, value, onChange, style, staff }) {
   const taken = new Set(devices.filter((d) => d.space && d.id !== device.id).map((d) => d.space.id))
-  const free = spaces.filter((s) => !taken.has(s.id)).sort((a, b) => (a.name ?? a.code).localeCompare(b.name ?? b.code, 'fr'))
+  const free = spaces.filter((s) => !taken.has(s.id)).sort((a, b) => (staff ? a.code.localeCompare(b.code) : a.name.localeCompare(b.name, 'fr')))
   const groups = staff ? [...new Set(free.map((s) => s.organization))].sort().map((o) => [o, o]) : Object.entries(SPACE_TYPES)
   return (
     <label className="field" style={style}><span className="lbl">Espace</span>
@@ -149,7 +149,7 @@ export function Devices({ me }) {
                   <button type="button" className="row" aria-pressed={on} onClick={() => setSelId(d.id)}
                     style={{ width: '100%', minHeight: 44, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '4px 12px', padding: '11px 16px', border: 0, background: on ? '#F3F6FD' : 'transparent', font: 'inherit', color: 'inherit', textAlign: 'left' }}>
                     <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, lineHeight: 1.35 }}>
-                      <span style={{ fontWeight: 500 }}>{(d.space?.name ?? d.space?.code) ?? 'Non affecté'}{place(d) && <span className="muted" style={{ fontWeight: 400 }}> · {place(d)}</span>}</span>
+                      <span style={{ fontWeight: 500 }}>{d.space?.name ?? d.space?.code ?? 'Non affecté'}{place(d) && <span className="muted" style={{ fontWeight: 400 }}> · {place(d)}</span>}</span>
                       <span className="num" style={MONO}>{d.id}</span>
                     </span>
                     <Dot state={s}>{s === 'offline' ? `Hors ligne ${since(d.last_seen_at)}` : undefined}</Dot>
@@ -173,7 +173,7 @@ export function Devices({ me }) {
             </svg>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 200 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <h2 id="dev-h" style={{ fontSize: 18, overflowWrap: 'anywhere' }}>{(cur.space?.name ?? cur.space?.code) ?? 'Boîtier non affecté'}</h2>
+                <h2 id="dev-h" style={{ fontSize: 18, overflowWrap: 'anywhere' }}>{cur.space?.name ?? cur.space?.code ?? 'Boîtier non affecté'}</h2>
                 <Dot state={st} />
               </div>
               <span className="muted" style={{ fontSize: 13 }}>{place(cur) && `${place(cur)} · `}<span className="num" style={MONO}>{cur.id}</span></span>
