@@ -335,7 +335,13 @@ dialog.voice{width:min(400px,calc(100% - 32px));padding:20px 20px 14px}
 }
 
 /* Space form drawer: wider, short fields two per row, one per row on phones */
-dialog.drawer-wide{width:600px}
+dialog.drawer-wide{width:720px}
+/* Edit drawer of a space with a box: form | box settings side by side, each scrolls on its own. */
+dialog.drawer-box{width:min(1180px,100%)}
+dialog.drawer-box[open]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);grid-template-rows:minmax(0,1fr)}
+.drawer-side{display:flex;flex-direction:column;height:100%;min-height:0;border-left:1px solid #E4E8EE}
+.drawer-side-b{flex:1;overflow:auto}
+@media (max-width:960px){dialog.drawer-box[open]{display:block;overflow:auto}dialog.drawer-box .drawer-form{height:auto}.drawer-side{height:auto;border-left:0;border-top:1px solid #E4E8EE}}
 .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 @media (max-width:640px){dialog.drawer-wide{width:100%}.pair{grid-template-columns:minmax(0,1fr)}}
 
@@ -518,25 +524,29 @@ dialog.modal.cal[open]{display:flex;flex-direction:column;max-height:calc(100dvh
   .cal-b{min-height:0;flex:1}
   .cal-f .btn{flex:1}
 }
-.tl-b i.me,.wk-b i.me{background:transparent;border:1.5px dashed #64748B;box-sizing:border-box;color:#64748B;border-radius:6px}
-.tl-b i.me{line-height:27px}
+/* The user's own busy time: ink hatching, never a state colour; blue ring on the one the searched slot overlaps. */
+.tl-b i.me,.wk-b i.me,.wk-lg i.me,.cal-lg i{background:repeating-linear-gradient(135deg,rgba(14,23,38,.22) 0 4px,rgba(14,23,38,.08) 4px 8px);border:1.5px solid #0E1726;box-sizing:border-box}
+.tl-b i.me,.wk-b i.me{border-radius:6px}
+.tl-b i.me.on{top:2px;bottom:2px;box-shadow:0 0 0 2px #1E56D6}
+/* Shimmer while the busy spans load; ::after escapes the global reduced-motion reset, hence the query. */
+.tl-b.ld::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(104deg,transparent 40%,rgba(255,255,255,.7) 50%,transparent 60%);background-size:200% 100%;animation:sk calc(var(--t3)*3) linear infinite}
+@media (prefers-reduced-motion:reduce){.tl-b.ld::after{animation:none}}
 .wk-lg{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:12.5px}
 .wk-lg span{display:inline-flex;align-items:center;gap:6px}
 .wk-lg i{position:static;display:inline-block;width:14px;height:10px;border-radius:3px}
-.wk-lg i.me{border:1.5px dashed #64748B;box-sizing:border-box;background:transparent}
 .wk-lg i.wk-busy{background:repeating-linear-gradient(135deg,#5B6575 0 6px,#66707F 6px 12px)}
 .cal-lg{display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px}
-.cal-lg i{width:14px;height:10px;border:1.5px dashed #64748B;border-radius:3px;box-sizing:border-box}
+.cal-lg i{width:14px;height:10px;border-radius:3px}
 
 /* Space form: photo card (tinted block, no border), type buttons. */
-.photo-card{display:flex;gap:16px;align-items:center;padding:14px 16px;border-radius:8px;background:#EAF0FD}
-.photo-card svg{flex:none}
-.photo-card small{display:block;font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#5B6676}
-.photo-card h3{font:600 17px/1.25 Sora,sans-serif;margin:4px 0}
+.photo-card{display:grid;grid-template-columns:150px minmax(0,1fr);gap:18px;align-items:center;padding:16px 18px;border-radius:8px;background:#F1F5FC}
+.photo-illu{width:100%;height:auto;transform:rotate(-3deg);filter:drop-shadow(0 4px 8px rgba(14,23,38,.14))}
+.photo-card small{display:flex;gap:6px;align-items:center;font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#5B6676}
+.photo-card h3{font:600 19px/1.25 Sora,sans-serif;margin:6px 0 4px}
 .photo-card p{margin:0 0 10px;color:#5B6676;font-size:13.5px}
 .photo-card p.fine{margin:8px 0 0;font-size:12px}
 .type-btns{display:grid;gap:8px}
 .type-btns button{font:inherit;display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left;width:100%;min-height:38px;padding:10px 12px;border:1px solid #D5DAE1;border-radius:6px;background:#fff;color:#0E1726;cursor:pointer;transition:background-color var(--t1) linear,border-color var(--t1) linear}
 .type-btns button small{color:#5B6676;font-size:12.5px}
 .type-btns button[aria-pressed=true]{border-color:#1E56D6;background:#EAF0FD;color:#123A8F}
-@media (max-width:640px){.photo-card{flex-direction:column;align-items:flex-start}}
+@media (max-width:640px){.photo-card{grid-template-columns:minmax(0,1fr)}.photo-illu{max-width:170px}}

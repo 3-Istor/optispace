@@ -35,9 +35,11 @@ DEMO_employe-a := {"sub":"demo-employe-a","email":"employe.demo-a@example.com","
 DEMO_fm-b      := {"sub":"demo-fm-b","email":"fm.demo-b@example.com","name":"FM Demo B","groups":["facility-managers"],"organization":["demo-b"]}
 DEMO_employe-b := {"sub":"demo-employe-b","email":"employe.demo-b@example.com","name":"Employe Demo B","groups":[],"organization":["demo-b"]}
 DEMO_staff     := {"sub":"demo-staff","email":"staff@example.com","name":"Staff OptiSpace","groups":["project-members"]}
+# Staff who is also FM of demo-a: the sidebar switch toggles the OptiSpace and company views.
+DEMO_staff-fm  := {"sub":"demo-staff-fm","email":"staff.fm@example.com","name":"Staff FM Demo","groups":["project-members","facility-managers"],"organization":["demo-a"]}
 
 # Backend on :8081, where the vite dev proxy expects it; run `npm run dev` in frontend/ next to it.
 dev-as:
-	@test -n '$(DEMO_$(who))' || { echo 'usage: make dev-as who=fm-a|employe-a|fm-b|employe-b|staff'; exit 1; }
+	@test -n '$(DEMO_$(who))' || { echo 'usage: make dev-as who=fm-a|employe-a|fm-b|employe-b|staff|staff-fm'; exit 1; }
 	cd backend && SQLITE_PATH=/tmp/optispace-demo.db $(PYTHON) -m alembic upgrade head && \
 		SQLITE_PATH=/tmp/optispace-demo.db OIDC_ISSUER= DEV_FAKE_USER='$(DEMO_$(who))' $(PYTHON) -m uvicorn app.main:app --reload --port 8081

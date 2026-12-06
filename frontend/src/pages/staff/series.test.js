@@ -1,9 +1,12 @@
 // npm test: money format and the fixed client colours of the staff charts.
 import assert from 'node:assert/strict'
-import { colorOf, dayDiff, eur, eurUnit, foldMonthly, hours, timeline } from './series.js'
+import { colorOf, dayDiff, eur, eurUnit, foldMonthly, fr1, hours, niceTop, timeline } from './series.js'
 
 assert.equal(eur(241800).replace(/\s/g, ' '), '2 418 €')
 assert.equal(eurUnit(3950).replace(/\s/g, ' '), '39,50 €')
+assert.deepEqual([0, 4, 5, 6, 10, 11, 20, 21, 51, 101].map(niceTop), [4, 4, 6, 6, 10, 20, 20, 50, 100, 200])
+assert.equal(fr1(1.25), '1,3')
+assert.equal(fr1(0), '0,0')
 assert.equal(hours(8880), '148 h')
 assert.equal(dayDiff('2026-12-06', '2027-01-15'), 40)
 assert.equal(dayDiff('2026-03-28', '2026-03-29'), 1)

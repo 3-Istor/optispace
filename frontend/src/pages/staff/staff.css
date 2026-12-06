@@ -65,9 +65,22 @@
 .hl.sc-ctc{grid-template-columns:auto minmax(0,1fr) auto;gap:14px 18px;padding:18px}
 .sc-ctc .avatar{width:44px;height:44px;font-size:14px}
 .sc-ctc .acts{display:flex;gap:8px;flex-wrap:wrap}
-.sc-wk{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:end;height:150px;border-bottom:1px solid #C2C9D3}
-.sc-wk i{background:#257de0;border-radius:4px 4px 0 0}
-.sc-wk-x{display:flex;justify-content:space-between;font-size:11px;color:#5B6676}
+.sc-wk{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 8px;height:150px}
+.sc-wk-plot{position:relative;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;border-bottom:1px solid #C2C9D3}
+.sc-wk-plot .g{position:absolute;left:0;right:0;height:1px;background:#EEF1F5}
+.sc-wk-b{margin:0;padding:0;border:0;background:none;font:inherit;cursor:default;position:relative;display:flex;align-items:flex-end;justify-content:center;outline:none}
+.sc-wk-b>i{position:relative;width:100%;background:#257de0;border-radius:4px 4px 0 0}
+.sc-wk-b>i.zero{height:2px;border-radius:0}
+.sc-wk-b>i b{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);padding-bottom:2px;font-size:11px;font-weight:600;color:#1B2433}
+.sc-wk-b:hover>i,.sc-wk-b:focus-visible>i{background:#1E56D6}
+.sc-wk-b:focus-visible{outline:2px solid #1E56D6;outline-offset:2px;border-radius:4px}
+.sc-wk-b:hover::after,.sc-wk-b:focus::after{content:attr(data-tip);position:absolute;top:0;bottom:auto;left:50%;transform:translateX(-50%);z-index:2;padding:4px 8px;border-radius:6px;background:#1B2433;color:#fff;font-size:12px;white-space:nowrap;pointer-events:none}
+.sc-wk-b:nth-of-type(-n+6):hover::after,.sc-wk-b:nth-of-type(-n+6):focus::after{left:0;transform:none}
+.sc-wk-b:nth-of-type(n+7):hover::after,.sc-wk-b:nth-of-type(n+7):focus::after{left:auto;right:0;transform:none}
+.sc-wk-avg{margin:0;position:absolute;left:0;right:0;height:0;border-top:1px dashed #5B6676;pointer-events:none}
+.sc-wk-avg span{position:absolute;bottom:2px;left:0;padding:0 4px;border-radius:3px;background:rgba(255,255,255,.85);font-size:11px;color:#5B6676}
+.sc-wk-avg.r span{left:auto;right:0}
+.sc-wk-x{margin-left:52px;display:flex;justify-content:space-between;font-size:11px;color:#5B6676}
 .sc-err{font-size:13px;color:#B4232A}
 .sc-line-svg{width:100%;height:auto}
 @media (max-width:960px){

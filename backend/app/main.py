@@ -23,6 +23,8 @@ class MaskToken(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(MaskToken())
+# httpx logs each request URL at INFO; a calendar URL is a secret read key.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 settings = get_settings()
 if settings.dev_fake_user and settings.oidc_issuer:
     logging.getLogger(__name__).warning("DEV_FAKE_USER is ignored: OIDC_ISSUER is set")

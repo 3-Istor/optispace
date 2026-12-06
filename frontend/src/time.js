@@ -137,3 +137,10 @@ export function pickStart(ranges, t, ms) {
   const floor = (x) => Math.floor(x / SLOT_MS) * SLOT_MS
   return Math.max(r[0], Math.min(floor(t), floor(r[1] - ms)))
 }
+
+// The user's busy spans are fetched for [from, from + 8 days[ (the API maximum); a day inside needs no new request.
+export const BUSY_WINDOW = 8 * 864e5
+export const inWindow = (from, day) => day >= from && day + 864e5 <= from + BUSY_WINDOW
+
+// First span overlapping [a, b[, undefined when none does.
+export const overlapping = (spans, a, b) => spans.find(([s, e]) => s < b && e > a)

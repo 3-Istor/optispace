@@ -63,7 +63,7 @@ Le backend est exposé sur http://localhost:8081 et le frontend sur http://local
 
 ### Comptes de démo
 
-- **Local** : `make dev-as who=fm-a|employe-a|fm-b|employe-b|staff` lance le backend sur :8081 avec ce profil (sans Keycloak, SQLite dans `/tmp`), puis `npm run dev` dans `frontend/`.
+- **Local** : `make dev-as who=fm-a|employe-a|fm-b|employe-b|staff|staff-fm` lance le backend sur :8081 avec ce profil (sans Keycloak, SQLite dans `/tmp`), puis `npm run dev` dans `frontend/`. `staff-fm` est staff et FM de `demo-a` : le sélecteur de vue de la barre latérale bascule entre la console OptiSpace et la vue entreprise.
 - **Staging** : `scripts/demo-accounts-staging.sh` crée les entreprises `demo-a`, `demo-b` et leurs comptes `fm.*` / `employe.*` dans `iot-staging` (refuse tout autre realm). Il faut `vault login` sur le Vault CNP et le projet en « Client companies ». Mots de passe régénérés à chaque lancement : `vault kv get -mount=project-iot optispace/staging/demo-accounts`.
 
 ### Base de données
@@ -237,6 +237,21 @@ Le firmware correspondant est dans `Firmware_IOT`, branche locale
 valide et URL HTTPS. Aucun flash ni déploiement automatique. Pour une recette
 logicielle, `simulator/control.py` simule le protocole sur localhost seulement
 (jeton de test dans `DEVICE_CONTROL_TOKEN`) ; aucun essai physique n’est prouvé.
+
+## Agenda personnel : clé `CALENDAR_KEY`
+
+L’adresse iCal secrète d’un utilisateur donne accès en lecture à tout son agenda :
+`app_user.calendar_url` n’en garde que le jeton Fernet. Provisionner
+`CALENDAR_KEY` dans Vault (clé Fernet, distincte de `DEVICE_COMMAND_KEY`), la
+même sur tous les pods ; la changer rend illisibles les agendas déjà liés
+(503 `CALENDAR_UNAVAILABLE`, l’utilisateur relie son agenda). Sans clé, lier un
+agenda répond 503 ; une adresse en clair enregistrée avant la clé reste lue, puis
+est chiffrée sur place à la première lecture une fois la clé posée. Les créneaux
+occupés sont gardés 10 min en mémoire par pod (fenêtre : aujourd’hui à Paris
++ 9 jours). Chaque téléchargement écrit une ligne WARNING
+`calendar fetch user=… bytes=… download_ms=… parse_ms=…`, jamais l’adresse. Pendant un canary ou après un rollback, un ancien pod lit
+l’adresse chiffrée comme invalide (422) : les créneaux personnels restent vides
+jusqu’au déploiement suivant.
 
 ## Documentation interactive
 

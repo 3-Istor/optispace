@@ -57,7 +57,7 @@ export function ViewSwitch({ me, style }) {
     try { company ? localStorage.removeItem(VIEW_KEY) : localStorage.setItem(VIEW_KEY, 'company') } catch { return }
     window.location.assign('/')
   }
-  return <button type="button" className="btn btn-s" style={style} onClick={flip}>{company ? 'Passer en vue admin OptiSpace' : 'Passer en vue entreprise'}</button>
+  return <button type="button" className="btn btn-s" style={style} title={company ? 'Passer en vue OptiSpace' : 'Passer en vue entreprise'} aria-label={company ? 'Passer en vue OptiSpace' : 'Passer en vue entreprise'} onClick={flip}>{company ? 'Vue OptiSpace' : 'Vue entreprise'}</button>
 }
 
 // The gateway serves /logout; a full page load, not an in-app navigation.

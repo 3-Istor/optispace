@@ -45,3 +45,4 @@
 .box-flat .installation-pad{padding:18px 20px}
 .box-flat .note{border:0;background:none;padding:0}
 .box-flat>.note,.box-flat>.sk-list,.box-flat .installation-stack>.note{margin:16px 20px}
+.enroll-block h2{margin:0}.enroll-block p{margin:0}.enroll-rule{border-top:1px solid #E4E8EE;padding-top:18px}.enroll-copy{display:flex;gap:10px;align-items:center}.enroll-copy>:first-child{flex:1;min-width:0}

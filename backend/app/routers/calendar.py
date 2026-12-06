@@ -17,15 +17,19 @@ router = APIRouter(tags=["calendar"])
 @router.put("/me/calendar/source", response_model=SourceOut)
 def link_source(body: SourceIn, user: AppUser = Depends(member), db: Session = Depends(get_db)):
     now = clock.now()
+    sealed = calendar.seal_url(body.url)  # 503 without a key, before any download
+    user_id = user.id
     db.rollback()  # no DB connection held while the remote server answers
-    busy = calendar.fetch_busy(body.url, now, now + timedelta(days=7))  # raises before anything is stored
-    user.calendar_url, user.calendar_provider = body.url, body.provider
+    busy = calendar.fetch_busy(body.url, now, now + timedelta(days=7), user=user_id)  # raises before anything is stored
+    calendar.forget(user_id)
+    user.calendar_url, user.calendar_provider = sealed, body.provider
     db.commit()
     return SourceOut(busy_next_7_days=len(busy))
 
 
 @router.delete("/me/calendar/source", status_code=204)
 def unlink_source(user: AppUser = Depends(member), db: Session = Depends(get_db)):
+    calendar.forget(user.id)
     user.calendar_url = user.calendar_provider = None
     db.commit()
 
@@ -37,11 +41,11 @@ def busy(
 ):
     if not start < end <= start + timedelta(days=8):
         raise HTTPException(status_code=422, detail="INVALID_RANGE")
-    url = user.calendar_url
-    if url is None:
+    if user.calendar_url is None:
         return []
-    db.rollback()  # no DB connection held while the remote server answers
-    return [BusySlot(start=s, end=e) for s, e in calendar.fetch_busy(url, start, end)]
+    url, user_id = calendar.stored_url(user), user.id
+    db.commit()  # keeps a legacy URL sealed; no DB connection held while the remote server answers
+    return [BusySlot(start=s, end=e) for s, e in calendar.cached_busy(user_id, url, start, end)]
 
 
 @router.post("/me/calendar/feed", response_model=FeedOut)

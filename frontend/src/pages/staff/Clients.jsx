@@ -10,12 +10,13 @@ import { EmptyState } from '../../ui/EmptyState.jsx'
 import { Loader } from '../../ui/Loader.jsx'
 import { PageHeader } from '../../ui/Shell.jsx'
 import { toast } from '../../ui/Toast.jsx'
-import { ClientsTable, Legend, Panel, status, Tile } from './charts.jsx'
-import { colorOf, DEVICE_COLORS, dayDiff, dayOf, eur, eurUnit, hours } from './series.js'
+import { ClientsTable, Legend, Panel, status, Tile, WeekBars } from './charts.jsx'
+import { colorOf, DEVICE_COLORS, dayDiff, dayOf, eur, eurUnit, fr1, hours } from './series.js'
 import './staff.css'
 
 const SHORT = new Intl.DateTimeFormat('fr-FR', { month: 'short', timeZone: 'UTC' })
 const WEEK = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const weekLabel = (iso) => WEEK.format(new Date(`${iso}T00:00:00Z`))
 const DEFAULT_LOCK = '2028-12-31'
 const DEFAULT_PRICE_CENTS = 3900
 const href = (org) => `/clients?org=${encodeURIComponent(org)}`
@@ -217,7 +218,6 @@ function Company({ org }) {
   const subs = [...c.subscriptions].sort((a, b) => (a.starts_on < b.starts_on ? -1 : 1))
   const months = lastMonths()
   const weeks = c.bookings_by_week
-  const top = Math.max(1, ...weeks.map((w) => w.count))
   const devices = c.devices.in_service + c.devices.offline + c.devices.sealed
   const showFiche = !c.complete || editing
   const contract = [
@@ -254,12 +254,10 @@ function Company({ org }) {
       <div className="sc-grid sc-g2">
         <Panel title="Revenu mensuel récurrent" aside="€ HT, 12 derniers mois"><MrrLine values={c.mrr_by_month} months={months} name={c.name} /></Panel>
         <Panel title="Réservations par semaine" aside="12 dernières semaines">
-          <div className="sc-wk" role="img" aria-label={`Réservations par semaine : ${weeks.map((w) => `semaine du ${WEEK.format(new Date(`${w.week_start}T00:00:00Z`))} ${w.count}`).join(', ')}`}>
-            {weeks.map((w) => <i key={w.week_start} title={`Semaine du ${dayOf(w.week_start)} : ${w.count} réservations`} style={{ height: `${Math.max(2, (w.count / top) * 100)}%` }} />)}
-          </div>
-          <div className="sc-wk-x num"><span>{weeks[0] && WEEK.format(new Date(`${weeks[0].week_start}T00:00:00Z`))}</span><span>{weeks.at(-1) && WEEK.format(new Date(`${weeks.at(-1).week_start}T00:00:00Z`))}</span></div>
+          <WeekBars weeks={weeks} label={weekLabel} summary={`Réservations par semaine : ${weeks.map((w) => `semaine du ${weekLabel(w.week_start)} ${w.count}`).join(', ')}`} />
+          <div className="sc-wk-x num"><span>{weeks[0] && weekLabel(weeks[0].week_start)}</span><span>{weeks.at(-1) && weekLabel(weeks.at(-1).week_start)}</span></div>
           <Legend items={[{ label: 'Réservations', color: '#257de0' }]} />
-          <span className="muted sc-foot">Moyenne {Math.round(weeks.reduce((n, w) => n + w.count, 0) / Math.max(1, weeks.length))} par semaine.</span>
+          <span className="muted sc-foot">Moyenne {fr1(weeks.reduce((n, w) => n + w.count, 0) / Math.max(1, weeks.length))} par semaine.</span>
         </Panel>
       </div>
 

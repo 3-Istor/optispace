@@ -1,5 +1,7 @@
 import asyncio
+import functools
 import hashlib
+import logging
 import socket
 import time
 from datetime import datetime, timedelta, timezone
@@ -7,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import icalendar
 import pytest
+from cryptography.fernet import Fernet
 from sqlalchemy import select
 
 from app.errors import DomainError
@@ -67,6 +70,14 @@ def ok(body, seen=None):
 @pytest.fixture(autouse=True)
 def public_dns(monkeypatch):
     resolve_to(monkeypatch, PUBLIC)
+
+
+@pytest.fixture(autouse=True)
+def calendar_key(settings_env):
+    settings_env(CALENDAR_KEY=Fernet.generate_key().decode())
+    calendar._cache.clear()
+    yield
+    calendar._cache.clear()
 
 
 def busy(url="https://cal.example.com/a.ics", transport=None, end=END):
@@ -202,7 +213,8 @@ def user_row(db):
 def test_put_source_stores_and_counts(client, db, fake_fetch):
     r = client.put("/api/v1/me/calendar/source", json={"url": "https://x.example/a.ics", "provider": "google"})
     assert r.status_code == 200 and r.json() == {"busy_next_7_days": 2}
-    assert user_row(db).calendar_url == "https://x.example/a.ics"
+    stored = user_row(db).calendar_url
+    assert "x.example" not in stored and calendar.stored_url(user_row(db)) == "https://x.example/a.ics"
     assert user_row(db).calendar_provider == "google"
 
 
@@ -495,3 +507,132 @@ def test_access_log_token_masked():
 def test_busy_range_error_body(client, fake_fetch):
     r = client.get("/api/v1/me/calendar/busy", params={"from": "2026-11-02T00:00:00Z", "to": "2026-11-02T00:00:00Z"})
     assert r.json() == {"detail": "INVALID_RANGE"}
+
+
+# --- Secret URL at rest
+
+def test_link_without_key_unavailable_and_nothing_stored(client, db, fake_fetch, settings_env):
+    settings_env(CALENDAR_KEY="")
+    r = client.put("/api/v1/me/calendar/source", json={"url": "https://x.example/a.ics", "provider": "google"})
+    assert (r.status_code, r.json()) == (503, {"detail": "CALENDAR_UNAVAILABLE"})
+    assert user_row(db).calendar_url is None
+
+
+@pytest.mark.parametrize("legacy", ["https://legacy.example/a.ics", "webcal://legacy.example/a.ics"])
+def test_legacy_plaintext_read_then_sealed(client, db, monkeypatch, legacy):
+    seen = []
+    monkeypatch.setattr(calendar, "fetch_busy", lambda url, s, e, **k: seen.append(url) or [])
+    client.get("/api/v1/me")  # creates the user row
+    me = user_row(db)
+    me.calendar_url = legacy
+    db.commit()
+    q = {"from": "2026-11-02T00:00:00Z", "to": "2026-11-03T00:00:00Z"}
+    assert client.get("/api/v1/me/calendar/busy", params=q).status_code == 200
+    assert seen == [legacy]
+    stored = user_row(db).calendar_url
+    assert stored != legacy and calendar.stored_url(user_row(db)) == legacy
+
+
+def test_legacy_plaintext_still_read_without_key(client, db, monkeypatch, settings_env):
+    settings_env(CALENDAR_KEY="")
+    monkeypatch.setattr(calendar, "fetch_busy", lambda url, s, e, **k: [])
+    client.get("/api/v1/me")
+    me = user_row(db)
+    me.calendar_url = "https://legacy.example/a.ics"
+    db.commit()
+    q = {"from": "2026-11-02T00:00:00Z", "to": "2026-11-03T00:00:00Z"}
+    assert client.get("/api/v1/me/calendar/busy", params=q).status_code == 200
+    assert user_row(db).calendar_url == "https://legacy.example/a.ics"
+
+
+def test_sealed_url_without_key_unavailable(client, fake_fetch, settings_env):
+    client.put("/api/v1/me/calendar/source", json={"url": "https://x.example/a.ics", "provider": "other"})
+    settings_env(CALENDAR_KEY="")
+    r = client.get("/api/v1/me/calendar/busy", params={"from": "2026-11-02T00:00:00Z", "to": "2026-11-03T00:00:00Z"})
+    assert (r.status_code, r.json()) == (503, {"detail": "CALENDAR_UNAVAILABLE"})
+
+
+def test_url_never_in_responses_errors_or_logs(client, monkeypatch, caplog):
+    url = "https://cal.example.com/MARKER-secret.ics"
+    real = calendar.fetch_busy
+    body = ics(vevent("k", ":20261103T100000Z", ":20261103T110000Z"))
+    monkeypatch.setattr(calendar, "fetch_busy", functools.partial(real, transport=ok(body)))
+    caplog.set_level(logging.DEBUG)
+    q = {"from": "2026-11-02T00:00:00Z", "to": "2026-11-05T00:00:00Z"}
+    texts = [client.put("/api/v1/me/calendar/source", json={"url": url, "provider": "google"}).text,
+             client.get("/api/v1/me/calendar/busy", params=q).text, client.get("/api/v1/me").text]
+    calendar._cache.clear()
+    monkeypatch.setattr(calendar, "fetch_busy", functools.partial(real, transport=httpx.MockTransport(
+        lambda r: httpx.Response(404))))
+    error = client.get("/api/v1/me/calendar/busy", params=q)
+    assert error.json() == {"detail": "CALENDAR_UNREACHABLE"}
+    texts.append(error.text)
+    assert all("MARKER" not in t for t in texts + [caplog.text])
+    assert "calendar fetch user=" in caplog.text and "bytes=" in caplog.text and "download_ms=" in caplog.text
+    assert "failed=CALENDAR_UNREACHABLE" in caplog.text
+
+
+# --- Busy cache
+
+@pytest.fixture
+def counted(monkeypatch):
+    calls = []
+
+    def fetch(url, start, end, **k):
+        calls.append((url, start, end))
+        return [(START, START + timedelta(hours=1)), (utc(3, 10), utc(3, 11)), (utc(4, 10), utc(4, 11))]
+
+    monkeypatch.setattr(calendar, "fetch_busy", fetch)
+    return calls
+
+
+def get_busy(client, a, b):
+    r = client.get("/api/v1/me/calendar/busy", params={"from": a, "to": b})
+    assert r.status_code == 200
+    return [(s["start"], s["end"]) for s in r.json()]
+
+
+def test_two_busy_calls_in_the_window_download_once(client, counted):
+    client.put("/api/v1/me/calendar/source", json={"url": "https://x.example/a.ics", "provider": "google"})
+    counted.clear()  # the link downloads on its own
+    assert len(get_busy(client, "2026-11-02T00:00:00Z", "2026-11-05T00:00:00Z")) == 3
+    assert get_busy(client, "2026-11-03T10:30:00Z", "2026-11-04T00:00:00Z") == [
+        ("2026-11-03T10:00:00Z", "2026-11-03T11:00:00Z")]
+    # One download: the window from the start of today in Paris (UTC+1 in November) to +9 days.
+    assert [(s, e) for _, s, e in counted] == [(datetime(2026, 11, 1, 23, tzinfo=timezone.utc),
+                                               datetime(2026, 11, 10, 23, tzinfo=timezone.utc))]
+
+
+def test_cache_expires_after_ten_minutes(client, counted, frozen_clock):
+    client.put("/api/v1/me/calendar/source", json={"url": "https://x.example/a.ics", "provider": "google"})
+    counted.clear()
+    get_busy(client, "2026-11-02T00:00:00Z", "2026-11-05T00:00:00Z")
+    frozen_clock.now += timedelta(seconds=599)
+    get_busy(client, "2026-11-02T00:00:00Z", "2026-11-05T00:00:00Z")
+    assert len(counted) == 1
+    frozen_clock.now += timedelta(seconds=2)
+    get_busy(client, "2026-11-02T00:00:00Z", "2026-11-05T00:00:00Z")
+    assert len(counted) == 2
+
+
+def test_outside_the_window_fetched_directly(client, counted):
+    client.put("/api/v1/me/calendar/source", json={"url": "https://x.example/a.ics", "provider": "google"})
+    counted.clear()
+    for _ in range(2):
+        get_busy(client, "2026-11-09T00:00:00Z", "2026-11-12T00:00:00Z")
+    assert [(s, e) for _, s, e in counted] == [(utc(9, 0), utc(12, 0))] * 2
+
+
+def test_relink_and_unlink_drop_the_cache(client, counted):
+    put = lambda url: client.put("/api/v1/me/calendar/source", json={"url": url, "provider": "google"})
+    q = ("2026-11-02T00:00:00Z", "2026-11-05T00:00:00Z")
+    put("https://x.example/a.ics")
+    get_busy(client, *q)
+    put("https://x.example/b.ics")
+    get_busy(client, *q)
+    client.delete("/api/v1/me/calendar/source")
+    assert get_busy(client, *q) == []
+    put("https://x.example/b.ics")
+    get_busy(client, *q)
+    busy_urls = [u for u, s, _ in counted if s.hour == 23]
+    assert busy_urls == ["https://x.example/a.ics", "https://x.example/b.ics", "https://x.example/b.ics"]

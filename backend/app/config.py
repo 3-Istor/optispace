@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     device_api_key: str = ""
     # Fernet key from Vault; encrypts queued Wi-Fi credentials. Never derived from the telemetry key.
     device_command_key: SecretStr = SecretStr("")
+    # Fernet key from Vault, distinct from DEVICE_COMMAND_KEY; encrypts calendar_url. Empty = no new link (503).
+    calendar_key: SecretStr = SecretStr("")
     # Off by default so prod refuses simulator data; dev, tests and staging turn it on.
     allow_simulated_telemetry: bool = False
     vapid_public_key: str = ""
