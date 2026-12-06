@@ -191,12 +191,18 @@ Le staff ouvre **Préparer un boîtier NFC** (`/install`), renseigne l’identif
 Le jeton de contrôle est affiché une seule fois : le provisionner dans
 `CONTROL_TOKEN` du firmware par canal privé. Une nouvelle préparation révoque
 le jeton précédent. L’étiquette NFC contient seulement le domaine de l’app
-suivi de `/admin/install?device=<identifiant>`, jamais un mot de passe ni un jeton.
+suivi de `/admin/spaces?device=<identifiant>` (les anciennes étiquettes
+`/admin/install?device=` redirigent), jamais un mot de passe ni un jeton.
 
-Après SSO, seul un FM de l’entreprise préparée accède à cette page. Le formulaire
-salle et l’aide photo existants sont réutilisés. Créer une salle depuis ce parcours
-associe atomiquement le boîtier préparé ; il reste scellé jusqu’au descellement
-explicite dans Boîtiers. Toute réaffectation par le staff révoque le contrôle.
+Après SSO, seul un FM de l’entreprise préparée accède à la page **Salles et
+bulles**. Onglet « Ajouter un espace » : nouvel espace, ou « Espace existant »
+(sans boîtier ; un espace qui a encore un boîtier n’en reçoit pas un second, le
+staff détache d’abord l’ancien). Wi-Fi et portée radar se règlent avant
+l’enregistrement. Onglet « Modifier et régler », sous-onglet « Boîtier » : Wi-Fi,
+portée, desceller. `POST /api/v1/installations/{id}/attach` garde le jeton de
+contrôle du boîtier, qui reste scellé jusqu’au descellement explicite. Un employé
+qui scanne l’étiquette voit un message vers Réserver ; le staff est renvoyé vers
+Boîtiers. Toute réaffectation par le staff révoque le contrôle.
 
 Le premier Wi-Fi se configure à proximité : BOOT 3 s, réseau temporaire
 `OptiSpace-<six derniers caractères de la MAC>`, code privé propre à la carte,
