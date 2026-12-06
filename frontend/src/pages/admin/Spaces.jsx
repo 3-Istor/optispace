@@ -64,7 +64,6 @@ const tabStyle = (on) => ({
 })
 const tabBar = (gap, pad = 0) => ({ display: 'flex', gap, padding: `0 ${pad}px`, borderBottom: '1px solid #E4E8EE' })
 const attachBox = (device, spaceId) => api.post(`/installations/${encodeURIComponent(device)}/attach`, { space_id: spaceId })
-const boxOptions = (free) => free.map((i) => <option key={i.device_id} value={i.device_id}>{i.device_id}</option>)
 
 // Tab, selection and sub-tab live in state, seeded from ?tab=, ?id= and ?device= when the data first arrives:
 // navigate() would remount the page (App keys it by URL) and reload it.
@@ -214,7 +213,7 @@ export function Spaces() {
                 {!!free.length && (
                   <div style={{ display: 'flex', gap: 8 }}>
                     <select className="input" aria-label="Boîtier à associer" value={chosen} onChange={(e) => setPick(e.target.value)} style={{ flex: 1, minWidth: 0 }}>
-                      {boxOptions(free)}
+                      {free.map((i) => <option key={i.device_id} value={i.device_id}>{i.device_id}</option>)}
                     </select>
                     <Button busy={busy} onClick={() => attach(chosen, cur.id)}>Associer</Button>
                   </div>
@@ -269,12 +268,11 @@ export function Spaces() {
 
 // « Ajouter un espace »: a new space or a box-less existing one, the box column beside it.
 function AddTab({ spaces, free, device, deviceOf, settings, known, busy, onAttach, onSaved }) {
-  const [boxPick, setBox] = useState(device)
-  const box = free.some((i) => i.device_id === boxPick) ? boxPick : '' // a box attached meanwhile drops out
+  const box = free.some((i) => i.device_id === device) ? device : '' // the scanned box; drops out once attached
   const [mode, setMode] = useState('new')
   const [target, setTarget] = useState(null)
   return (
-    <div className="cols" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+    <div className="cols" style={{ display: 'grid', gridTemplateColumns: box ? 'minmax(0, 1.15fr) minmax(0, 1fr)' : 'minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
         {box && (
           <Seg role="group" aria-label="Où installer le boîtier" style={{ alignSelf: 'flex-start' }}>
@@ -317,18 +315,12 @@ function AddTab({ spaces, free, device, deviceOf, settings, known, busy, onAttac
             saveRequest={box ? (b) => api.post(`/installations/${encodeURIComponent(box)}/space`, b) : undefined} />
         </div>
       </div>
-      <div className="card box-flat" style={{ overflow: 'hidden' }}>
-        <section className="installation-pad">
-          <label className="field"><span className="lbl">Boîtier de cette salle</span>
-            <select className="input" value={box} onChange={(e) => { setBox(e.target.value); setTarget(null) }} style={{ width: '100%' }}>
-              {boxOptions(free)}
-              <option value="">Aucun pour l’instant</option>
-            </select>
-          </label>
-          {!box && <p className="muted" style={{ margin: '10px 0 0', fontSize: 13 }}>Associez-le plus tard depuis la fiche de l’espace, onglet Boîtier.</p>}
-        </section>
-        {box && <BoxPanel key={box} deviceId={box} pending />}
-      </div>
+      {box && (
+        <div className="card box-flat" style={{ overflow: 'hidden' }}>
+          <section className="installation-pad">Boîtier <b>{box}</b> scanné</section>
+          <BoxPanel key={box} deviceId={box} pending />
+        </div>
+      )}
     </div>
   )
 }
