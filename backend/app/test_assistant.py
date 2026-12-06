@@ -157,6 +157,18 @@ def seed(db, user, turns, when):
     return conversation
 
 
+def test_ask_sends_thinking_blocks_back_unchanged(db, fm, frozen_clock, monkeypatch):
+    thinking = SimpleNamespace(type="thinking", thinking="", signature="sig")
+    redacted = SimpleNamespace(type="redacted_thinking", data="opaque")
+    reply = tool("list_spaces")
+    reply.content = [thinking, redacted, *reply.content]
+    calls = fake_model(monkeypatch, reply, text("Aucun espace."))
+
+    assert assistant.ask(db, fm, None, "Quels espaces ?")["answer"] == "Aucun espace."
+    assert calls[1]["messages"][1]["content"][:2] == [
+        {"type": "thinking", "thinking": "", "signature": "sig"}, {"type": "redacted_thinking", "data": "opaque"}]
+
+
 def test_ask_uses_tool_then_answers(db, fm, frozen_clock, monkeypatch):
     make_space(db, "Salle A", ROOM, 6, device=False)
     make_space(db, "Salle B", ROOM, 6, device=False)
