@@ -3,7 +3,8 @@ from sqlalchemy.orm import Session
 
 from app.models import OrgSettings
 
-DEFAULTS = {"absence_delay_min": 10, "booth_min_min": 15, "booth_max_min": 60, "meeting_min_min": 30, "meeting_max_min": 180}
+DEFAULTS = {"absence_delay_min": 10, "booth_min_min": 15, "booth_max_min": 60, "meeting_min_min": 30, "meeting_max_min": 180,
+            "open_hour": 9, "close_hour": 18, "open_days": "12345"}
 
 
 def get(db: Session, organization: str) -> OrgSettings:

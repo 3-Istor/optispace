@@ -14,3 +14,7 @@ class OrgSettings(Base):
     booth_max_min: Mapped[int] = mapped_column(default=60)
     meeting_min_min: Mapped[int] = mapped_column(default=30)
     meeting_max_min: Mapped[int] = mapped_column(default=180)
+    # Server defaults: the previous release inserts rows without these columns.
+    open_hour: Mapped[int] = mapped_column(default=9, server_default="9")
+    close_hour: Mapped[int] = mapped_column(default=18, server_default="18")
+    open_days: Mapped[str] = mapped_column(default="12345", server_default="12345")  # ISO digits, 1 = Monday

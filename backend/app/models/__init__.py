@@ -2,6 +2,7 @@ from app.database import Base
 from app.models.absence_episode import AbsenceEpisode
 from app.models.app_settings import AppSettings
 from app.models.app_user import AppUser
+from app.models.assistant import AssistantConversation, AssistantTurn
 from app.models.availability_alert import AvailabilityAlert
 from app.models.device import Device
 from app.models.device_installation import DeviceInstallation, DeviceCommand
@@ -17,6 +18,8 @@ __all__ = [
     "AbsenceEpisode",
     "AppSettings",
     "AppUser",
+    "AssistantConversation",
+    "AssistantTurn",
     "AvailabilityAlert",
     "Base",
     "Device",

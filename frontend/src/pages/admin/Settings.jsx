@@ -15,6 +15,10 @@ const TYPES = [
   ['Bulles individuelles', 'booth_min_min', 'booth_max_min', [15, 60]],
 ]
 
+const DAYS = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.']
+const HOURS = Array.from({ length: 25 }, (_, h) => h)
+const selectStyle = { padding: '6px 8px', borderRadius: 6, border: '1px solid #E4E8EE', font: 'inherit', background: '#FFFFFF' }
+
 function Row({ title, hint, last, children }) {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '12px 0', borderBottom: last ? 0 : '1px solid #EEF1F5' }}>
@@ -55,8 +59,14 @@ export function Settings() {
 
   const changes = Object.fromEntries(Object.entries(draft).filter(([k, v]) => saved[k] !== v))
   const dirty = Object.keys(changes).length > 0
-  const bad = TYPES.some(([, lo, hi]) => draft[lo] >= draft[hi])
+  const hoursWrong = draft.open_hour >= draft.close_hour
+  const bad = hoursWrong || !draft.open_days || TYPES.some(([, lo, hi]) => draft[lo] >= draft[hi])
   const set = (key) => (v) => setDraft({ ...draft, [key]: v })
+
+  const toggleDay = (d) => setDraft({
+    ...draft,
+    open_days: [1, 2, 3, 4, 5, 6, 7].filter((n) => (String(n) === d) !== draft.open_days.includes(String(n))).join(''),
+  })
 
   async function save() {
     setBusy(true)
@@ -101,9 +111,36 @@ export function Settings() {
         })}
       </Block>
 
+      <Block title="Heures ouvrées" text="Seules ces heures comptent dans les analyses.">
+        <Row title="Horaires" hint="Par défaut 9 h – 18 h">
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <select aria-label="Heure d’ouverture" style={selectStyle} value={draft.open_hour} onChange={(e) => set('open_hour')(Number(e.target.value))}>
+              {HOURS.slice(0, 24).map((h) => <option key={h} value={h}>{h} h</option>)}
+            </select>
+            à
+            <select aria-label="Heure de fermeture" style={selectStyle} value={draft.close_hour} onChange={(e) => set('close_hour')(Number(e.target.value))}>
+              {HOURS.map((h) => <option key={h} value={h}>{h} h</option>)}
+            </select>
+          </span>
+        </Row>
+        <Row title="Jours ouvrés" hint="Par défaut lundi à vendredi" last>
+          <span style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            {DAYS.map((label, i) => (
+              <label key={label} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <input type="checkbox" checked={draft.open_days.includes(String(i + 1))} onChange={() => toggleDay(String(i + 1))} />
+                {label}
+              </label>
+            ))}
+          </span>
+        </Row>
+        <p role="status" style={{ margin: 0, fontSize: 13, color: '#B4232A' }}>
+          {hoursWrong ? 'L’ouverture doit précéder la fermeture.' : !draft.open_days && 'Choisissez au moins un jour.'}
+        </p>
+      </Block>
+
       {dirty && (
         <div style={{ position: 'sticky', bottom: 16, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 16px', borderRadius: 10, background: '#0E1726', color: '#FFFFFF', boxShadow: '0 10px 30px rgba(14,23,38,0.2)' }}>
-          <span>{bad ? 'Corrigez les durées incohérentes avant d’enregistrer' : 'Modifications non enregistrées'}</span>
+          <span>{bad ? 'Corrigez les valeurs incohérentes avant d’enregistrer' : 'Modifications non enregistrées'}</span>
           <span style={{ display: 'flex', gap: 8 }}>
             <Button onClick={() => setDraft(saved)}>Annuler</Button>
             <Button variant="p" busy={busy} disabled={bad} onClick={save}>Enregistrer</Button>
