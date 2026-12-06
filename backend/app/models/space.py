@@ -23,4 +23,9 @@ class Space(Base):
     max_duration_min: Mapped[int | None]
     is_active: Mapped[bool] = mapped_column(default=True)
 
+    @property
+    def code(self) -> str:
+        """Stable room label for staff, who never see customer room names."""
+        return "S-" + self.id.hex[:6].upper()
+
     __table_args__ = (Index("uq_space_organization_name", "organization", "name", unique=True),)

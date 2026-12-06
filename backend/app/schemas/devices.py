@@ -24,7 +24,8 @@ class DeviceState(BaseModel):
 
 class SpaceRef(BaseModel):
     id: UUID
-    name: str
+    code: str
+    name: str | None  # facility managers only
     organization: str
 
 

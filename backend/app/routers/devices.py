@@ -14,11 +14,13 @@ from app.services import devices, occupancy
 router = APIRouter(tags=["devices"])
 
 
-def _out(db: Session, device: Device, now: datetime) -> dict:
+def _out(db: Session, device: Device, now: datetime, staff: bool) -> dict:
     space = db.get(Space, device.space_id) if device.space_id else None
     return {
         "id": device.id,
-        "space": {"id": space.id, "name": space.name, "organization": space.organization} if space else None,
+        "space": {
+            "id": space.id, "code": space.code, "name": None if staff else space.name, "organization": space.organization,
+        } if space else None,
         "seal": device.seal,
         "online": now - device.last_seen_at < occupancy.STALE_AFTER,
         "firmware_version": device.firmware_version,
@@ -35,28 +37,28 @@ def list_devices(user: AppUser = Depends(fm_or_staff), db: Session = Depends(get
     query = select(Device).order_by(Device.id)
     if user.organization is not None:
         query = query.join(Space, Device.space_id == Space.id).where(Space.organization == user.organization)
-    return [_out(db, device, now) for device in db.scalars(query)]
+    return [_out(db, device, now, user.organization is None) for device in db.scalars(query)]
 
 
 @router.get("/devices/{device_id}", response_model=DeviceDetail)
 def read_device(device_id: str, user: AppUser = Depends(require_fm), db: Session = Depends(get_db)):
     now = clock.now()
     device = devices.get(db, device_id, user.organization)
-    return {**_out(db, device, now), "state": devices.state_payload(db, device, now)}
+    return {**_out(db, device, now, False), "state": devices.state_payload(db, device, now)}
 
 
 @router.patch("/devices/{device_id}", response_model=DeviceOut, dependencies=[Depends(require_staff)])
 def assign_device(device_id: str, body: DevicePatch, db: Session = Depends(get_db)):
     device = devices.assign(db, device_id, body.space_id)
     db.commit()
-    return _out(db, device, clock.now())
+    return _out(db, device, clock.now(), True)
 
 
 @router.post("/devices/{device_id}/seal", response_model=DeviceOut)
 def seal_device(device_id: str, user: AppUser = Depends(require_fm), db: Session = Depends(get_db)):
     device = devices.seal(db, device_id, user.organization)
     db.commit()
-    return _out(db, device, clock.now())
+    return _out(db, device, clock.now(), False)
 
 
 @router.post("/devices/{device_id}/unseal", response_model=DeviceOut)
@@ -68,4 +70,4 @@ def unseal_device(
         raise HTTPException(status_code=400, detail="CONFIRMATION_REQUIRED")
     device = devices.unseal(db, device_id, user.organization)
     db.commit()
-    return _out(db, device, clock.now())
+    return _out(db, device, clock.now(), False)

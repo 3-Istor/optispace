@@ -1,5 +1,6 @@
 """Builders shared by the test modules. Times are Europe/Paris, like the spec examples:
 `at("10:00")` is 2026-11-02 10:00 Paris, the conftest frozen clock (09:00 UTC)."""
+import json
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -68,3 +69,8 @@ def heartbeats(db, space, presence: Presence, start: datetime, end: datetime) ->
     while when <= end:
         observe(db, space, presence, when)
         when += 10 * SEC
+
+
+def assert_no_space_name(response_json, name: str) -> None:
+    """Leak check: a staff response must not carry a customer's room name anywhere."""
+    assert name not in json.dumps(response_json)

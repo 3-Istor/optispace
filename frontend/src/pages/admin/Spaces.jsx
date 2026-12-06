@@ -138,7 +138,7 @@ export function Spaces() {
                         <td style={{ paddingLeft: 20 }}>
                           <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', lineHeight: 1.35 }}>
                             <button type="button" className="link" style={{ fontSize: 14, fontWeight: 500, color: '#0E1726', textAlign: 'left' }}>{s.name}</button>
-                            <span className="muted" style={{ fontSize: 12 }}>{floorLabel(s.floor)}</span>
+                            <span className="muted" style={{ fontSize: 12 }}>{s.code} · {floorLabel(s.floor)}</span>
                           </span>
                         </td>
                         <td className="num" data-l="Capacité">{s.capacity}</td>
