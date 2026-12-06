@@ -19,6 +19,9 @@ export function fmtDuration(min) {
   return h ? `${h} h${m ? ` ${String(m).padStart(2, '0')}` : ''}` : `${m} min`
 }
 
+// Gap to a previous value: "▲ +3 h 10", "▼ −4 pts" (fmt formats the magnitude); "" when nothing changed.
+export const fmtDelta = (d, fmt = fmtDuration) => (d ? `${d > 0 ? '▲ +' : '▼ −'}${fmt(Math.abs(d))}` : '')
+
 // Paris date ("2026-11-03") and time ("14:10") of an instant, for <input type="date|time">.
 export function toParis(date) {
   const p = Object.fromEntries(parts.formatToParts(date).map((x) => [x.type, x.value]))
