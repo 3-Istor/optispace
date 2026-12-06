@@ -10,12 +10,11 @@ import { Loader } from '../../ui/Loader.jsx'
 import { Icon, ICONS } from '../../ui/Icon.jsx'
 import { PageHeader } from '../../ui/Shell.jsx'
 import { toast } from '../../ui/Toast.jsx'
-import { SpaceForm } from './Spaces.jsx'
+import { EQUIPMENT, SpaceForm } from './Spaces.jsx'
 import './installation.css'
 
 const pathFor = id => `/installations/${encodeURIComponent(id)}`
 const distance = (gate, cm) => `${(gate * cm / 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m`
-const EQUIPMENT = ['Écran', 'Visioconférence', 'Tableau blanc', 'Accessible PMR', 'Paperboard', 'Vidéoprojecteur']
 const COMMAND_STATUS = { pending: 'En attente…', running: 'Application en cours…',
   succeeded: 'Réglages mis à jour.', expired: 'Délai dépassé. Réessayez.', failed: 'Le réglage a échoué.' }
 
@@ -40,7 +39,7 @@ export function Installation() {
   return <>{header}{error && <p role="alert" className="note">Actualisation interrompue : les dernières données affichées peuvent être périmées.</p>}
     <div className="installation-layout"><div className="installation-stack">
       <SpaceForm key={space?.id ?? device.device_id} embedded space={space ?? { type: 'meeting_room' }} settings={data.settings}
-        known={[...new Set([...EQUIPMENT, ...data.spaces.flatMap(s => s.equipment)])]}
+        known={[...new Set([...EQUIPMENT, ...data.spaces.flatMap(s => s.equipment ?? [])])]}
         saveRequest={space ? undefined : body => api.post(`${pathFor(id)}/space`, body)} onSaved={refresh} />
       <Connection device={device} stale={!!error} refresh={refresh} />
       <Radar device={device} stale={!!error} refresh={refresh} />

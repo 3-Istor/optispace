@@ -8,6 +8,7 @@ from app import clock
 from app.database import get_db
 from app.errors import DomainError
 from app.models import AppUser
+from app.models.device_installation import DeviceInstallation
 from app.schemas.installation import CommandIn, CommandOut, DeviceId, EnrollIn, InstallationOut, PollIn
 from app.schemas.spaces import SpaceIn, SpaceOut
 from app.security import require_fm, require_staff
@@ -40,7 +41,6 @@ def enroll(body: EnrollIn, db: Session = Depends(get_db)):
 
 @router.get("/installations", response_model=list[InstallationOut])
 def list_installations(user: AppUser = Depends(require_fm), db: Session = Depends(get_db)):
-    from app.models.device_installation import DeviceInstallation
     ids = db.scalars(select(DeviceInstallation.device_id).where(
         DeviceInstallation.organization == user.organization).order_by(DeviceInstallation.device_id)).all()
     results = []

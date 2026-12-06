@@ -215,7 +215,9 @@ Le contrat de télémétrie reste inchangé. Les commandes expirent après 120 s
 une seule est active par objet, et un reboot invalide la commande en cours.
 Une portée n’est confirmée qu’après ACK et relecture exacte, sensibilités et
 délai conservés ; après une erreur, une nouvelle lecture est obligatoire.
-Les secrets Wi-Fi sont supprimés de la commande quand elle se termine.
+Les secrets Wi-Fi sont supprimés de la commande quand elle se termine ; une
+expiration est constatée à la lecture suivante (FM ou boîtier), le secret chiffré
+reste en base jusque-là.
 
 La liste Wi-Fi provient d’une commande `scan_wifi` exécutée par l’ESP32 :
 recherche asynchrone, au plus 12 SSID distincts classés par signal. Le FM choisit

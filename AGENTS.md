@@ -163,17 +163,10 @@ the plugin `cnp@cnp-agent-kit`.
 
 ## Gotchas
 
-- Installation NFC : `/admin/install?device=esp32-…` (FM). Staff prepares a
-  device/company and its unique control token at `/install`. Only an explicitly
-  prepared, unassigned device may be attached by a FM to a newly created space;
-  reassignment remains staff-only. `POST /api/v1/device-control/poll` is a public
-  machine path authenticated by `X-Device-Token`, separate from telemetry.
-  Commands live in PostgreSQL, expire after 120 s, and succeed only on a device
-  report with the actual radar reread or the new connected SSID. Wi-Fi command
-  secrets require `DEVICE_COMMAND_KEY` (Fernet) in Vault; never log them.
-  `scan_wifi` returns up to 12 real nearby SSIDs, signal and security; persist
-  only confirmed scan results, clear on reboot/reassignment. Browser uses this
-  list, with a manual hidden-network fallback, never a browser Wi-Fi API.
+- `POST /api/v1/device-control/poll` bypasses SSO: it takes the per-device
+  `X-Device-Token`, never the shared telemetry key. Keep `DEVICE_COMMAND_KEY`
+  (Fernet, Vault) stable across pods while Wi-Fi commands are queued. NFC
+  installation flow: README, section IOT-104.
 
 - Alembic autogenerate reads a renamed column as a drop plus an add. Rewrite it
   before it ships (see `.claude/rules/migrations.md`).

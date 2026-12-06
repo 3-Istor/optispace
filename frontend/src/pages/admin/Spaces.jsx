@@ -20,7 +20,7 @@ const load = async () => {
   return { spaces, devices, settings }
 }
 
-const EQUIPMENT = ['Écran', 'Visioconférence', 'Tableau blanc', 'Accessible PMR', 'Paperboard', 'Vidéoprojecteur']
+export const EQUIPMENT = ['Écran', 'Visioconférence', 'Tableau blanc', 'Accessible PMR', 'Paperboard', 'Vidéoprojecteur']
 const FLOORS = Array.from({ length: 13 }, (_, i) => i - 2)
 const TYPE_KEYS = { meeting_room: ['meeting_min_min', 'meeting_max_min'], individual_booth: ['booth_min_min', 'booth_max_min'] }
 const byName = (a, b) => a.name.localeCompare(b.name, 'fr')
