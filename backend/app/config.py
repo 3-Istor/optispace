@@ -4,7 +4,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    db_enabled: bool = True
     db_type: str = "sqlite"
     sqlite_path: str = "./app.db"
     db_host: str = "db"
@@ -47,10 +46,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=("../.env", ".env"), env_file_encoding="utf-8")
 
     @property
-    def database_url(self) -> str | None:
-        if not self.db_enabled:
-            return None
-
+    def database_url(self) -> str:
         if self.db_type == "sqlite":
             return f"sqlite:///{self.sqlite_path}"
 

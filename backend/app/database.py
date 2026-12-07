@@ -1,17 +1,12 @@
 import enum
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Enum, TypeDecorator, create_engine, text
+from sqlalchemy import DateTime, Enum, TypeDecorator, create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config import get_settings
 
 settings = get_settings()
-DATABASE_URL = settings.database_url
-
-engine = None
-SessionLocal = None
-
 
 class UTCDateTime(TypeDecorator):
     """timestamptz read and written as aware UTC; SQLite would return naive values."""
@@ -40,10 +35,9 @@ class Base(DeclarativeBase):
     }
 
 
-if DATABASE_URL:
-    connect_args = {"check_same_thread": False} if settings.db_type == "sqlite" else {}
-    engine = create_engine(DATABASE_URL, connect_args=connect_args)
-    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+connect_args = {"check_same_thread": False} if settings.db_type == "sqlite" else {}
+engine = create_engine(settings.database_url, connect_args=connect_args)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def get_db():
@@ -53,18 +47,3 @@ def get_db():
     finally:
         db.close()
 
-
-def is_database_enabled() -> bool:
-    return DATABASE_URL is not None
-
-
-def check_database_connection() -> bool:
-    if engine is None:
-        return False
-
-    try:
-        with engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
-        return True
-    except Exception:
-        return False

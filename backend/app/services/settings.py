@@ -13,16 +13,15 @@ def get(db: Session, organization: str) -> OrgSettings:
 
 
 def save(db: Session, organization: str, changes: dict) -> OrgSettings:
-    row = get(db, organization)
-    for field, value in changes.items():
-        setattr(row, field, value)
-    db.add(row)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()  # a parallel first change created the row: apply ours on top of it
+    for retry in (False, True):
         row = get(db, organization)
         for field, value in changes.items():
             setattr(row, field, value)
-        db.commit()
-    return row
+        db.add(row)
+        try:
+            db.commit()
+            return row
+        except IntegrityError:
+            db.rollback()  # a parallel first change created the row: apply ours on top of it
+            if retry:
+                raise
