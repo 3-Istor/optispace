@@ -195,14 +195,17 @@ suivi de `/admin/spaces?device=<identifiant>` (les anciennes étiquettes
 `/admin/install?device=` redirigent), jamais un mot de passe ni un jeton.
 
 Après SSO, seul un FM de l’entreprise préparée voit et règle ce boîtier, depuis **Salles et
-bulles**. Onglet « Ajouter un espace » : nouvel espace, ou « Espace existant »
-(sans boîtier ; un espace qui a encore un boîtier n’en reçoit pas un second, le
-staff détache d’abord l’ancien). Wi-Fi et portée radar se règlent avant
+bulles**. Onglet « Ajouter un espace » : le scan demande d’abord « Dans un espace
+existant » (sans boîtier ; un espace équipé n’en reçoit pas un second, le FM
+détache d’abord l’ancien) ou « Créer un nouvel espace ». Wi-Fi et portée radar se règlent avant
 l’enregistrement. Onglet « Modifier et régler », sous-onglet « Boîtier » : Wi-Fi,
 portée, desceller. `POST /api/v1/installations/{id}/attach` garde le jeton de
 contrôle du boîtier, qui reste scellé jusqu’au descellement explicite. Un employé
 qui scanne l’étiquette voit un message vers Réserver ; le staff est renvoyé vers
-Boîtiers. Toute réaffectation par le staff révoque le contrôle.
+Boîtiers. Le staff affecte un boîtier à une entreprise, jamais à une salle ; le FM
+l’affecte, le déplace ou le détache depuis **Boîtiers** (`PATCH /api/v1/devices/{id}`)
+sans toucher au jeton. Seule une préparation pour une autre entreprise le révoque
+et retire le boîtier de la salle de l’ancienne.
 
 Le premier Wi-Fi se configure à proximité sans bouton : après 30 s consécutives
 sans connexion, le firmware ouvre pendant 5 min le réseau temporaire

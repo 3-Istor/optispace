@@ -312,14 +312,26 @@ def test_installation_reports_telemetry_status_and_new_link(client, claims, db, 
     assert r.json()['installation_path'] == f'/admin/spaces?device={ID}'
 
 
-def test_box_detached_by_staff_is_not_attachable_by_the_old_company(client, claims, rig):
+def test_fm_detach_and_move_keep_the_token(client, claims, rig):
+    poll, _ = rig
+    space, other = _space(client), _space(client, 'Other')
+    assert client.post(BASE + '/attach', json={'space_id': space['id']}).status_code == 200
+    assert client.patch(f'/api/v1/devices/{ID}', json={'space_id': other['id']}).status_code == 200
+    assert client.patch(f'/api/v1/devices/{ID}', json={'space_id': None}).status_code == 200
+    assert client.get(BASE).json()['control_ready'] is True
+    assert poll().status_code == 200
+    assert client.post(BASE + '/attach', json={'space_id': space['id']}).status_code == 200  # attachable again
+
+
+def test_enrolling_for_another_company_detaches_and_revokes(client, claims, db, rig):
+    poll, _ = rig
     space = _space(client)
     assert client.post(BASE + '/attach', json={'space_id': space['id']}).status_code == 200
     claims['groups'] = ['project-members']
-    assert client.patch(f'/api/v1/devices/{ID}', json={'space_id': None}).status_code == 200
+    r = client.post('/api/v1/staff/device-installations', json={'device_id': ID, 'organization': 'demo-b'})
+    assert r.status_code == 200
+    assert poll().status_code == 401  # old token revoked
+    db.expire_all()
+    assert db.get(Device, ID).space_id is None
     claims['groups'] = ['facility-managers']
-    other = _space(client, 'Other')
-    r = client.post(BASE + '/attach', json={'space_id': other['id']})
-    assert (r.status_code, r.json()['detail']) == (404, 'DEVICE_NOT_FOUND')
-    r = client.post(BASE + '/space', json={'name': 'New', 'type': 'meeting_room', 'capacity': 4})
-    assert (r.status_code, r.json()['detail']) == (404, 'DEVICE_NOT_FOUND')
+    assert client.get(BASE).status_code == 404  # no longer demo-a's

@@ -17,6 +17,7 @@ from app import clock
 from app.config import get_settings
 from app.errors import DomainError
 from app.models import Device, Space
+from app.models.enums import SealState
 from app.models.device_installation import DeviceCommand, DeviceInstallation
 from app.schemas.installation import CommandIn, PollIn
 from app.services import alerts, booking, occupancy
@@ -56,7 +57,7 @@ def active_command(db, device_id):
 
 
 def invalidate(db, device_id):
-    """Staff reassignment revokes control; enrollment must be explicitly renewed."""
+    """Revokes control (company change); enrollment must be explicitly renewed."""
     install = db.get(DeviceInstallation, device_id)
     if install:
         install.credential_hash = None
@@ -76,7 +77,7 @@ def enroll(db, body):
         db.flush()
     _lock(db, device.id)
     if device.space_id and db.get(Space, device.space_id).organization != body.organization:
-        raise DomainError(409, "DEVICE_ALREADY_ASSIGNED")
+        device.space_id, device.seal = None, SealState.SEALED  # leaves the previous company's space
     invalidate(db, device.id)
     install = db.get(DeviceInstallation, device.id) or DeviceInstallation(device_id=device.id)
     install.organization = body.organization
@@ -95,7 +96,7 @@ def online(install):
 def create_space(db, device_id, organization, body):
     """Only a staff-prepared, unassigned device may be commissioned by its FM."""
     device, install = scoped(db, device_id, organization)
-    if not install.credential_hash:  # staff detached it: the revoked box is no longer the company's to use
+    if not install.credential_hash:  # revoked box: staff must re-enroll it
         raise DomainError(404, "DEVICE_NOT_FOUND")
     if device.space_id:
         raise DomainError(409, "DEVICE_ALREADY_ASSIGNED")
@@ -115,7 +116,7 @@ def _space_has_device(db, space_id):
 def attach(db, device_id, organization, space_id):
     """Attach a prepared box to an existing, box-less space; the token and seal are kept."""
     device, install = scoped(db, device_id, organization)
-    if not install.credential_hash:  # staff detached it: the revoked box is no longer the company's to use
+    if not install.credential_hash:  # revoked box: staff must re-enroll it
         raise DomainError(404, "DEVICE_NOT_FOUND")
     if device.space_id:
         raise DomainError(409, "DEVICE_ALREADY_ASSIGNED")

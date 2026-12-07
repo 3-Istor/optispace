@@ -15,12 +15,11 @@ import { PageHeader } from '../../ui/Shell.jsx'
 import { StatusBadge } from '../../ui/StatusBadge.jsx'
 import { toast } from '../../ui/Toast.jsx'
 
-const loader = (spacesPath) => async () => {
-  const [devices, spaces] = await Promise.all([api.get('/devices'), api.get(spacesPath)])
+const loadFm = async () => {
+  const [devices, spaces] = await Promise.all([api.get('/devices'), api.get('/spaces')])
   return { devices, spaces }
 }
-const loadFm = loader('/spaces')
-const loadStaff = loader('/staff/spaces') // every company's spaces, with their organization
+const loadStaff = async () => ({ devices: await api.get('/devices'), spaces: [] }) // staff never place boxes
 
 const ORDER = ['new', 'offline', 'sealed', 'active'] // what needs action first
 // Fleet summary, also the list filter: [key, word after the count, states, dot colour]
@@ -33,20 +32,18 @@ const Dot = ({ state, children }) => <span className="st" style={{ fontSize: 12,
 // "depuis 34 s", "depuis 09:12", "depuis hier à 09:12"
 const since = (iso) => `depuis ${fmtAgo(iso).replace(/^(il y a|à) /, '')}`
 
-// A space holds one device, so spaces equipped by another device are left out. Staff see
-// every company, so their options are grouped by organization instead of by type.
-function SpaceSelect({ device, devices, spaces, value, onChange, style, staff }) {
+// A space holds one device: occupied spaces stay listed but disabled (the FM detaches first).
+function SpaceSelect({ device, devices, spaces, value, onChange, style }) {
   const taken = new Set(devices.filter((d) => d.space && d.id !== device.id).map((d) => d.space.id))
-  const free = spaces.filter((s) => !taken.has(s.id)).sort((a, b) => (staff ? a.code.localeCompare(b.code) : a.name.localeCompare(b.name, 'fr')))
-  const groups = staff ? [...new Set(free.map((s) => s.organization))].sort().map((o) => [o, o]) : Object.entries(SPACE_TYPES)
+  const sorted = [...spaces].sort((a, b) => a.name.localeCompare(b.name, 'fr'))
   return (
     <label className="field" style={style}><span className="lbl">Espace</span>
       <select className="input" value={value} onChange={(e) => onChange(e.target.value)} style={{ width: '100%' }}>
         <option value="">Aucun espace</option>
-        {groups.map(([key, label]) => (
+        {Object.entries(SPACE_TYPES).map(([key, label]) => (
           <optgroup key={key} label={label}>
-            {free.filter((s) => s[staff ? 'organization' : 'type'] === key).map((s) => (
-              <option key={s.id} value={s.id}>{s.name ?? s.code} · {staff ? `${SPACE_TYPES[s.type]} · ` : ''}{floorLabel(s.floor)}{s.is_active === false ? ' (hors service)' : ''}</option>
+            {sorted.filter((s) => s.type === key).map((s) => (
+              <option key={s.id} value={s.id} disabled={taken.has(s.id)}>{s.name} · {floorLabel(s.floor)}{s.is_active === false ? ' (hors service)' : ''}{taken.has(s.id) ? ' · Détachez d’abord le boîtier actuel' : ''}</option>
             ))}
           </optgroup>
         ))}
@@ -66,7 +63,7 @@ function AssignForm({ busy, onAssign, ...pick }) {
 }
 
 // AdminBoitier.dc.html: list, commissioning (assign then unseal), maintenance (seal).
-// Staff assign, move and detach; facility managers seal and unseal.
+// Facility managers assign, move, detach, seal and unseal their boxes; staff only see them with their company.
 export function Devices({ me }) {
   const staff = me.role === 'staff'
   const { query } = useRoute()
@@ -74,7 +71,7 @@ export function Devices({ me }) {
   const [selId, setSelId] = useState(query.get('id'))
   const [filter, setFilter] = useState('all')
   const [busy, setBusy] = useState(null)
-  const [ask, setAsk] = useState(null) // open confirmation: 'unseal', 'seal' or 'move'
+  const [ask, setAsk] = useState(null) // open confirmation: 'unseal', 'seal', 'move' or 'detach'
   const [moveTo, setMoveTo] = useState('')
 
   const count = data?.devices.length
@@ -88,7 +85,7 @@ export function Devices({ me }) {
   const space = data.spaces.find((s) => s.id === cur.space?.id)
   const floorOf = (d) => data.spaces.find((x) => x.id === d.space?.id)?.floor
   // "2e étage · acme": what follows the room name
-  const place = (d) => [floorOf(d) != null && floorLabel(floorOf(d)), staff && d.space?.organization].filter(Boolean).join(' · ')
+  const place = (d) => [floorOf(d) != null && floorLabel(floorOf(d)), staff && (d.organization ?? 'En stock')].filter(Boolean).join(' · ')
   const where = cur.space ? [cur.space.name ?? cur.space.code, place(cur)].filter(Boolean).join(' · ') : 'Non affecté'
   const sealed = cur.seal !== 'unsealed'
   const step = !cur.space ? 0 : sealed ? 1 : 2
@@ -121,7 +118,8 @@ export function Devices({ me }) {
   const seal = () => run('seal', () => api.post(`${path}/seal`), 'Boîtier en maintenance : il ne mesure plus la présence.')
   // PATCH reseals even on the same space, so an unchanged choice just closes.
   const move = () => (moveTo === (cur.space?.id ?? '') ? setAsk(null) : assign(moveTo))
-  const pick = { device: cur, devices, spaces: data.spaces, staff }
+  const pick = { device: cur, devices, spaces: data.spaces }
+  const detach = () => run('assign', () => api.patch(path, { space_id: null }), 'Boîtier détaché et scellé.')
 
   const counts = Object.fromEntries(FLEET.map(([key, , states]) => [key, devices.filter((d) => states.includes(deviceState(d))).length]))
   const shown = devices.filter((d) => FLEET.find((f) => f[0] === filter)[2].includes(deviceState(d)))
@@ -216,12 +214,12 @@ export function Devices({ me }) {
             {step === 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 560 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <h3 style={{ fontSize: 17 }}>{staff ? 'Affecter le boîtier à un espace' : 'Boîtier non affecté'}</h3>
+                  <h3 style={{ fontSize: 17 }}>{staff ? 'Boîtier non affecté' : 'Affecter le boîtier à une salle'}</h3>
                   <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>Le boîtier est scellé : il ne mesure rien tant qu’il n’est pas affecté puis descellé.</p>
                 </div>
                 {staff
-                  ? <AssignForm key={cur.id} {...pick} busy={busy === 'assign'} onAssign={assign} />
-                  : <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>L’équipe OptiSpace l’affectera à l’un de vos espaces.</p>}
+                  ? <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>{cur.organization ? 'Le facility manager de l’entreprise l’affectera à une salle.' : 'Il est en stock chez OptiSpace.'}</p>
+                  : <AssignForm key={cur.id} {...pick} busy={busy === 'assign'} onAssign={assign} />}
               </div>
             )}
 
@@ -237,7 +235,8 @@ export function Devices({ me }) {
                 </dl>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {!staff && <Button variant="p" onClick={() => openConfirm('unseal')}><Icon d={ICONS.lock} />Desceller</Button>}
-                  {staff && <Button variant="g" onClick={() => openConfirm('move')}>Changer d’espace</Button>}
+                  {!staff && <Button variant="g" onClick={() => openConfirm('move')}>Changer d’espace</Button>}
+                  {!staff && <Button variant="g" onClick={() => openConfirm('detach')}>Détacher</Button>}
                 </div>
               </div>
             )}
@@ -250,9 +249,9 @@ export function Devices({ me }) {
                   </dl>
                 )}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {staff
-                    ? <Button onClick={() => openConfirm('move')}>Changer d’espace</Button>
-                    : <Button onClick={() => openConfirm('seal')}>Mettre en maintenance</Button>}
+                  {!staff && <Button onClick={() => openConfirm('seal')}>Mettre en maintenance</Button>}
+                  {!staff && <Button variant="g" onClick={() => openConfirm('move')}>Changer d’espace</Button>}
+                  {!staff && <Button variant="g" onClick={() => openConfirm('detach')}>Détacher</Button>}
                 </div>
               </>
             )}
@@ -268,6 +267,10 @@ export function Devices({ me }) {
       <ConfirmDialog open={ask === 'seal'} title="Mettre en maintenance ?" confirmLabel="Mettre en maintenance" danger
         busy={busy === 'seal'} onConfirm={seal} onCancel={() => setAsk(null)}>
         <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>Le boîtier sera rescellé.</p>
+      </ConfirmDialog>
+      <ConfirmDialog open={ask === 'detach'} title="Détacher le boîtier ?" confirmLabel="Détacher" danger
+        busy={busy === 'assign'} onConfirm={detach} onCancel={() => setAsk(null)}>
+        <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>Le boîtier sera rescellé. Il reste à votre entreprise.</p>
       </ConfirmDialog>
       <ConfirmDialog open={ask === 'move'} title="Changer d’espace" confirmLabel={moveTo ? 'Affecter' : 'Désaffecter'}
         busy={busy === 'assign'} onConfirm={move} onCancel={() => setAsk(null)}>

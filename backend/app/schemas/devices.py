@@ -32,6 +32,7 @@ class SpaceRef(BaseModel):
 class DeviceOut(BaseModel):
     id: str
     space: SpaceRef | None
+    organization: str | None  # installation's company, else the space's
     seal: SealState
     online: bool
     firmware_version: str | None
