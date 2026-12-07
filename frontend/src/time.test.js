@@ -1,6 +1,6 @@
 // npm test: Europe/Paris <-> UTC conversions and 5-minute slots.
 import assert from 'node:assert/strict'
-import { BUSY_WINDOW, busySpans, ceilTime, fmtDelta, fmtDuration, fmtPeriod, fmtTime, freeRanges, freeUntil, fromParis, inWindow, nextFree, nextSlot, overlapping, pickStart, presenceSpans, toParis } from './time.js'
+import { BUSY_WINDOW, configureTiming, busySpans, ceilTime, fmtDelta, fmtDuration, fmtPeriod, fmtTime, freeRanges, freeUntil, fromParis, inWindow, nextFree, nextSlot, overlapping, pickStart, presenceSpans, toParis } from './time.js'
 
 assert.equal(fromParis('2026-11-03', '14:10').toISOString(), '2026-11-03T13:10:00.000Z') // winter, UTC+1
 assert.equal(fromParis('2026-07-01', '14:10').toISOString(), '2026-07-01T12:10:00.000Z') // summer, UTC+2
@@ -64,3 +64,8 @@ assert.equal(overlapping(spans, h('11:20'), h('14:00')), undefined)
 assert.deepEqual(overlapping(spans, h('11:00'), h('14:30')), [h('10:00'), h('11:20')])
 assert.deepEqual(overlapping(spans, h('14:15'), h('14:45')), [h('14:00'), h('15:00')])
 console.log('time.js ok')
+
+configureTiming(true) // demo mode: 1-minute grid
+assert.equal(ceilTime('14:03'), '14:03')
+assert.equal(nextSlot(new Date('2026-11-03T13:10:01Z')).toISOString(), '2026-11-03T13:11:00.000Z')
+configureTiming(false)

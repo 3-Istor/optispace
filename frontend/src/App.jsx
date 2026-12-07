@@ -14,6 +14,7 @@ import { MyReservations } from './pages/MyReservations.jsx'
 import { Profile } from './pages/Profile.jsx'
 import { Reserve } from './pages/Reserve.jsx'
 import { Loader } from './ui/Loader.jsx'
+import { configureTiming } from './time.js'
 import { Shell } from './ui/Shell.jsx'
 import { Toaster } from './ui/Toast.jsx'
 
@@ -78,7 +79,7 @@ export default function App() {
     const expired = () => setFailure((f) => f ?? 'session')
     window.addEventListener('api:unauthorized', expired)
     const boot = setTimeout(() => setBooting(false), BOOT_MS)
-    api.get('/me').then((m) => { forgetReload(); setMe(m) }, (e) => {
+    api.get('/me').then((m) => { forgetReload(); configureTiming(m.demo_timing); setMe(m) }, (e) => {
       if (e.status === 401 && reloadOnce()) return
       setFailure(e.code === 'NO_ORGANIZATION' ? 'noOrganization' : FAILURE[e.status] ?? 'server')
     })

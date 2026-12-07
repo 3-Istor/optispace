@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     calendar_key: SecretStr = SecretStr("")
     # Off by default so prod refuses simulator data; dev, tests and staging turn it on.
     allow_simulated_telemetry: bool = False
+    # Staging demo only: 1-min booking grid, starts up to 5 min in the past, absence delay fixed at 30 s.
+    demo_timing: bool = False
     vapid_public_key: str = ""
     vapid_private_key: str = ""
     vapid_subject: str = "mailto:support@3istor.com"

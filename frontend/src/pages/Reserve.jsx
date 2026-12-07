@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { errorText, floorLabel, SPACE_STATES, SPACE_TYPES } from '../messages.js'
 import { useRoute } from '../router.jsx'
-import { BUSY_WINDOW, busySpans, ceilTime, fmtDuration, fmtLongDay, fmtTime, freeRanges, freeUntil, fromParis, inWindow, nextFree, nextSlot, overlapping, toParis } from '../time.js'
+import { BUSY_WINDOW, PAST_MS, SLOT_MIN, busySpans, ceilTime, fmtDuration, fmtLongDay, fmtTime, freeRanges, freeUntil, fromParis, inWindow, nextFree, nextSlot, overlapping, toParis } from '../time.js'
 import { usePolling } from '../usePolling.js'
 import { Button } from '../ui/Button.jsx'
 import { ConfirmDialog } from '../ui/ConfirmDialog.jsx'
@@ -194,7 +194,7 @@ export function Reserve({ me }) {
     const clash = overlapping(mine ?? [], +start, end) // a hint only: booking stays allowed
     // Strip on wide screens, chips on phones (CSS picks one); both offer only starts where the duration fits.
     const day = (s, spans) => {
-      const ranges = freeRanges(spans, Math.max(win[0], Date.now()), win[1], c.dur * 60000)
+      const ranges = freeRanges(spans, Math.max(win[0], Date.now() - PAST_MS), win[1], c.dur * 60000)
       return <>
         <Strip spans={spans} mine={mine ?? []} loading={linked && !mine} ranges={ranges} win={win} start={+start} end={end} onPick={pick} />
         <Slots ranges={ranges} start={+start} end={end} onPick={pick} />
@@ -321,7 +321,7 @@ export function Reserve({ me }) {
           <input className="input" type="date" required min={toParis(new Date()).date} value={c.date} onChange={(e) => set({ date: e.target.value })} />
         </label>
         <label className="field"><span className="lbl">Début</span>
-          <input className="input num" type="time" required step="300" value={c.time}
+          <input className="input num" type="time" required step={SLOT_MIN * 60} value={c.time}
             onChange={(e) => set({ time: e.target.value })} onBlur={() => c.time && ceilTime(c.time) !== c.time && set({ time: ceilTime(c.time) })} />
         </label>
         <div className="field" role="group" aria-labelledby="dur-l">

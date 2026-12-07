@@ -1,6 +1,14 @@
 // The API speaks UTC ISO strings; the UI shows and reads Europe/Paris wall-clock time.
 const TZ = 'Europe/Paris'
-const SLOT_MS = 5 * 60 * 1000
+// Slot grid and tolerated past start; set once from GET /me (staging demo mode: 1 min and 5 min).
+export let SLOT_MIN = 5
+export let PAST_MS = 0
+let SLOT_MS = SLOT_MIN * 60000
+export function configureTiming(demo) {
+  SLOT_MIN = demo ? 1 : 5
+  PAST_MS = demo ? 5 * 60000 : 0
+  SLOT_MS = SLOT_MIN * 60000
+}
 
 const hm = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })
 const longDay = new Intl.DateTimeFormat('fr-FR', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' })
@@ -53,7 +61,7 @@ export const nextSlot = (d = new Date()) => new Date(Math.ceil(d / SLOT_MS) * SL
 // "14:03" -> "14:05"
 export function ceilTime(time) {
   const [h, m] = time.split(':').map(Number)
-  const t = Math.min(Math.ceil((h * 60 + m) / 5) * 5, 23 * 60 + 55)
+  const t = Math.min(Math.ceil((h * 60 + m) / SLOT_MIN) * SLOT_MIN, 24 * 60 - SLOT_MIN)
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`
 }
 

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.models import AppUser
 from app.schemas.me import CalendarState, MeOut, MePatch, Profile
@@ -18,7 +19,7 @@ def _out(db: Session, user: AppUser, claims: dict) -> MeOut:
     return MeOut(**Profile.model_validate(user).model_dump(), role=role, absence_delay_min=delay,
                  calendar=CalendarState(source_provider=user.calendar_provider, source_linked=user.calendar_url is not None,
                                         feed_linked=user.feed_token_hash is not None),
-                 can_switch_view=claims.get("can_switch_view", False))
+                 can_switch_view=claims.get("can_switch_view", False), demo_timing=get_settings().demo_timing)
 
 
 @router.get("/me", response_model=MeOut)

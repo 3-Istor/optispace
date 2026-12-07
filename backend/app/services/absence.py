@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models import AbsenceEpisode, AppUser, Device, Observation, Reservation, Space, SpaceStatus
 from app.models.enums import EpisodeKind, EpisodeOutcome, NotificationType, Presence, ReservationStatus
 from app.services import alerts, booking, occupancy, settings
@@ -31,7 +32,7 @@ def evaluate_space(db: Session, space_id: UUID, now: datetime) -> None:
     device = db.scalar(select(Device).where(Device.space_id == space_id))
     presence = occupancy.effective_occupancy(status, device, now)
     space = db.get(Space, space_id)
-    delay = timedelta(minutes=settings.get(db, space.organization).absence_delay_min)
+    delay = timedelta(seconds=30) if get_settings().demo_timing else timedelta(minutes=settings.get(db, space.organization).absence_delay_min)
 
     episode = booking.pending_episode(db, r.id)
     if episode is not None:
