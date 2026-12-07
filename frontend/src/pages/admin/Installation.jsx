@@ -142,7 +142,7 @@ function Connection({ device, stale, refresh }) {
       <div className="wifi-footer"><Button variant="g" disabled={active || requestingScan || !device.wifi_change_available} onClick={() => choose('', true)}>Réseau masqué</Button><span>2,4 GHz</span></div>
       {!device.wifi_change_available && <p role="status" className="note">Configuration Wi-Fi indisponible.</p>}
       {device.command?.kind === 'scan_wifi' && ['failed', 'expired'].includes(device.command.status) && <p role="status" className="note">Recherche indisponible. Réessayez.</p>}</>
-      : <><p className="muted">Maintenez BOOT 3 s, puis rejoignez <b>OptiSpace-{device.device_id.slice(-6)}</b> avec le code de l’étiquette.</p><div className="actions"><a className="btn btn-p" href="http://192.168.4.1" target="_blank" rel="noopener noreferrer">Configurer le Wi-Fi</a><Button onClick={refresh}>Vérifier</Button></div></>}
+      : <><p className="muted">Alimentez le boîtier. Après 30 s sans Wi-Fi, rejoignez <b>OptiSpace-{device.device_id.slice(-6)}</b> avec le code de l’étiquette.</p><p className="note">Disponible 5 min. Si le réseau a disparu, débranchez et rebranchez le boîtier.</p><div className="actions"><a className="btn btn-p" href="http://192.168.4.1" target="_blank" rel="noopener noreferrer">Configurer le Wi-Fi</a><Button onClick={refresh}>Vérifier</Button></div></>}
     {device.command?.kind === 'set_wifi' && <CommandFeedback command={device.command} />}
     {open && <dialog ref={dialog} className="modal" aria-labelledby="wifi-title" onClose={() => { setOpen(false); setPassword('') }}>
       <form className="installation-stack" onSubmit={submit}><span className="wifi-dialog-icon"><WifiSignal rssi={-40} /></span><h2 id="wifi-title">{hidden ? 'Réseau masqué' : ssid}</h2>

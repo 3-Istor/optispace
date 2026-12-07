@@ -204,10 +204,16 @@ contrôle du boîtier, qui reste scellé jusqu’au descellement explicite. Un e
 qui scanne l’étiquette voit un message vers Réserver ; le staff est renvoyé vers
 Boîtiers. Toute réaffectation par le staff révoque le contrôle.
 
-Le premier Wi-Fi se configure à proximité : BOOT 3 s, réseau temporaire
+Le premier Wi-Fi se configure à proximité sans bouton : après 30 s consécutives
+sans connexion, le firmware ouvre pendant 5 min le réseau temporaire
 `OptiSpace-<six derniers caractères de la MAC>`, code privé propre à la carte,
 page locale `http://192.168.4.1`, puis retour au réseau normal et à OptiSpace.
 L’application HTTPS ne contacte pas directement cette page HTTP locale.
+Le téléphone rejoint explicitement le réseau ; le NFC ouvre seulement la page
+du boîtier. L'AP WPA2 privé se ferme dès confirmation du backend ; aucune
+authentification SSO dans le portail local, aucun jeton cloud à y saisir.
+Une seule ouverture automatique par démarrage : après expiration, débrancher
+et rebrancher l'alimentation permet de réessayer. BOOT 3 s reste facultatif.
 
 Pour le changement distant de Wi-Fi, provisionner `DEVICE_COMMAND_KEY` dans
 Vault (clé Fernet aléatoire : 32 octets encodés en base64 URL-safe). Conserver
@@ -233,7 +239,8 @@ parcours WPA2 personnel. Le portail local propose aussi les réseaux détectés.
 Le navigateur ne scanne pas le Wi-Fi et n’invente aucun réseau en cas d’erreur.
 
 Le firmware correspondant est dans `Firmware_IOT`, branche locale
-`IOT-104-remote-installation`, avec `CONTROLE_DISTANT=1`, certificat `ROOT_CA`
+`IOT-104-wifi-sans-bouton`, avec `CONTROLE_DISTANT=1`, `CONTROL_TOKEN` individuel,
+`SETUP_PASSWORD` privé de 12 à 63 caractères, certificat `ROOT_CA`
 valide et URL HTTPS. Aucun flash ni déploiement automatique. Pour une recette
 logicielle, `simulator/control.py` simule le protocole sur localhost seulement
 (jeton de test dans `DEVICE_CONTROL_TOKEN`) ; aucun essai physique n’est prouvé.

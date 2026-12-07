@@ -169,6 +169,9 @@ the plugin `cnp@cnp-agent-kit`.
   `X-Device-Token`, never the shared telemetry key. Keep `DEVICE_COMMAND_KEY`
   (Fernet, Vault) stable across pods while Wi-Fi commands are queued. NFC
   installation flow: README, section IOT-104.
+  With updated firmware, after 30 s continuously offline a private AP opens
+  automatically for 5 min, once per boot; backend confirmation closes it.
+  Joining its Wi-Fi requires the individual code. BOOT is optional.
 - `app_user.calendar_url` holds a Fernet token (`CALENDAR_KEY`), never the URL: read it with
   `calendar.stored_url`, and never log or return the URL, it is a read key to the user's calendar.
 
