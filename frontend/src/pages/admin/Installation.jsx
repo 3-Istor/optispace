@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api.js'
 import { DEVICE_STATES, deviceState, errorText } from '../../messages.js'
 import { usePolling } from '../../usePolling.js'
@@ -155,6 +155,7 @@ function Connection({ device, stale, refresh }) {
 
 function Radar({ device, stale, refresh }) {
   const [id, setId] = useState(1)
+  const rangeId = useId()
   const snapshot = device.radar_configs[String(id)]
   const [draft, setDraft] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -162,13 +163,19 @@ function Radar({ device, stale, refresh }) {
   const active = ['pending', 'running'].includes(device.command?.status)
   const online = remoteUp(device, stale) && device.radar_ids.includes(id)
   const failed = device.radar_read_required.includes(id)
-  useEffect(() => setDraft(null), [id, snapshot?.revision, snapshot?.gate_cm])
-  const gates = draft ?? (snapshot ? [snapshot.config.moving_max_gate, snapshot.config.stationary_max_gate] : [2, 2])
-  const changed = snapshot && (gates[0] !== snapshot.config.moving_max_gate || gates[1] !== snapshot.config.stationary_max_gate)
+  useEffect(() => { setDraft(null); setConfirm(false) }, [id, snapshot?.revision, snapshot?.gate_cm])
+  const config = snapshot?.config
+  const split = config && config.moving_max_gate !== config.stationary_max_gate
+  const gate = draft ?? (config ? Math.max(config.moving_max_gate, config.stationary_max_gate) : 2)
+  const changed = config && (split || gate !== config.moving_max_gate)
+  const canApply = online && !active && !failed && !!snapshot?.gate_cm && changed
+  const rangeText = snapshot?.gate_cm ? distance(gate, snapshot.gate_cm) : ''
+  const radius = gate * 16
   async function send(kind) {
+    if (busy || (kind === 'set_range' && !canApply)) return
     setBusy(true)
     try { await api.post(`${pathFor(device.device_id)}/commands`, { kind, radar_id: id, ...(kind === 'set_range' ? {
-      moving_max_gate: gates[0], stationary_max_gate: gates[1], expected_revision: snapshot.revision, expected_gate_cm: snapshot.gate_cm,
+      moving_max_gate: gate, stationary_max_gate: gate, expected_revision: snapshot.revision, expected_gate_cm: snapshot.gate_cm,
     } : {}) }); setDraft(null); setConfirm(false); refresh() }
     catch (e) { toast(errorText(e), 'err') }
     finally { setBusy(false) }
@@ -177,18 +184,20 @@ function Radar({ device, stale, refresh }) {
     {[...new Set([id, ...device.radar_ids])].sort().map(i => <option key={i} value={i}>Radar R{i}</option>)}</select></div>
     {snapshot?.gate_cm ? <><div className="installation-radar"><svg viewBox="34 22 232 142" role="img" aria-label="Secteur théorique de portée du radar">
       {[2, 4, 6, 8].map((g) => { const r = g * 16; return <path key={g} d={`M${150-r*.866} ${154-r*.5} A${r} ${r} 0 0 1 ${150+r*.866} ${154-r*.5}`} fill="none" stroke="#E4E8EE" /> })}
-      {[1, 0].map((n) => { const r = gates[n] * 16; return <path key={n} d={`M150 154 L${150-r*.866} ${154-r*.5} A${r} ${r} 0 0 1 ${150+r*.866} ${154-r*.5} Z`} fill={n ? '#C1E9E9' : '#C2D5FA'} fillOpacity=".6" stroke={n ? '#359B9D' : '#386FCD'} strokeDasharray={changed ? '5 5' : undefined} /> })}<circle cx="150" cy="154" r="8" fill="#09234A" /></svg>
-      <div className="radar-grid">{['Mouvement', 'Immobile'].map((label, n) => <Fragment key={label}><label htmlFor={`gate-${n}`}>{label}</label>
-        <input id={`gate-${n}`} type="range" min={2} max={8} step={1} value={gates[n]} disabled={!online || busy || active || failed} onChange={e => setDraft(gates.map((v, i) => i === n ? Number(e.target.value) : v))} />
-        <output htmlFor={`gate-${n}`}>{distance(gates[n], snapshot.gate_cm)}</output>
-        <div className="radar-ticks" aria-hidden="true">{[2, 4, 6, 8].map(g => <span key={g} className={`t${g}`} style={{ '--p': (g - 2) / 6 }}>{distance(g, snapshot.gate_cm)}</span>)}</div></Fragment>)}</div></div>
+      <path d={`M150 154 L${150-radius*.866} ${154-radius*.5} A${radius} ${radius} 0 0 1 ${150+radius*.866} ${154-radius*.5} Z`} fill="#C2D5FA" fillOpacity=".6" stroke="#386FCD" strokeDasharray={changed ? '5 5' : undefined} />
+      <circle cx="150" cy="154" r="8" fill="#09234A" /></svg>
+      <div className="radar-grid"><label htmlFor={rangeId}>Portée</label>
+        <input id={rangeId} type="range" min={2} max={8} step={1} value={gate} aria-valuetext={rangeText} disabled={!online || busy || active || failed} onChange={e => setDraft(Number(e.target.value))} />
+        <output htmlFor={rangeId}>{rangeText}</output>
+        <div className="radar-ticks" aria-hidden="true">{[2, 4, 6, 8].map(g => <span key={g} className={`t${g}`} style={{ '--p': (g - 2) / 6 }}>{distance(g, snapshot.gate_cm)}</span>)}</div></div></div>
+      {split && <p className="note">Le boîtier utilise actuellement deux distances ({distance(config.moving_max_gate, snapshot.gate_cm)} et {distance(config.stationary_max_gate, snapshot.gate_cm)}). Appliquer la portée les remplacera toutes les deux.</p>}
       <p className="muted">Pas de réglage : {snapshot.gate_cm} cm.</p></>
       : <p className="note">{snapshot ? 'Résolution inconnue : application en mètres indisponible.' : 'Relisez les réglages avant de modifier la portée.'}</p>}
     {!online && remoteUp(device, stale) && <p className="note">Le boîtier doit déclarer un radar UART disponible.</p>}
     {['read_radar', 'set_range'].includes(device.command?.kind) && <CommandFeedback command={device.command} />}
     <div className="actions"><Button disabled={!online || busy || active} busy={busy} onClick={() => send('read_radar')}>Relire les réglages</Button>
-      <Button variant="p" disabled={!online || busy || active || failed || !changed || !snapshot?.gate_cm} onClick={() => setConfirm(true)}>Appliquer au boîtier</Button></div>
-    <ConfirmDialog open={confirm} title="Appliquer les nouvelles portées ?" confirmLabel="Appliquer" busy={busy} onConfirm={() => send('set_range')} onCancel={() => setConfirm(false)}>
+      <Button variant="p" disabled={busy || !canApply} onClick={() => setConfirm(true)}>Appliquer au boîtier</Button></div>
+    <ConfirmDialog open={confirm && canApply} title={`Appliquer la portée de ${rangeText} ?`} confirmLabel="Appliquer" busy={busy} onConfirm={() => send('set_range')} onCancel={() => setConfirm(false)}>
       Le radar sera brièvement en maintenance.
     </ConfirmDialog>
   </section>

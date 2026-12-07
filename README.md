@@ -225,6 +225,9 @@ L’objet interroge `POST /api/v1/device-control/poll` toutes les 5 s avec son
 jeton `X-Device-Token`. Cette seule route supplémentaire contourne le SSO.
 Le contrat de télémétrie reste inchangé. Les commandes expirent après 120 s,
 une seule est active par objet, et un reboot invalide la commande en cours.
+Le facility manager choisit une seule portée, appliquée aux deux limites du
+radar après confirmation. Si les limites enregistrées diffèrent, le curseur
+propose la plus grande et la fiche affiche les deux distances existantes.
 Une portée n’est confirmée qu’après ACK et relecture exacte, sensibilités et
 délai conservés ; après une erreur, une nouvelle lecture est obligatoire.
 Les secrets Wi-Fi sont supprimés de la commande quand elle se termine ; une
