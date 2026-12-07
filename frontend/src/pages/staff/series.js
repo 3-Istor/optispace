@@ -23,7 +23,7 @@ const OTHERS = { color: '#8A94A3', label: 'Autres' }
 
 // The first five aliases (ascending) get a palette colour in order, so a client keeps its colour as others come and go.
 export function colorOf(companies) {
-  const sorted = [...companies].sort((a, b) => (a.organization < b.organization ? -1 : a.organization > b.organization ? 1 : 0))
+  const sorted = companies.toSorted((a, b) => (a.organization < b.organization ? -1 : a.organization > b.organization ? 1 : 0))
   return new Map(sorted.map((c, i) => [c.organization, i < PALETTE.length ? { color: PALETTE[i], label: c.name } : OTHERS]))
 }
 
@@ -31,7 +31,7 @@ export function colorOf(companies) {
 export function foldMonthly(companies, colorMap) {
   const out = []
   let others = null
-  for (const c of [...companies].sort((a, b) => (a.organization < b.organization ? -1 : 1))) {
+  for (const c of companies.toSorted((a, b) => (a.organization < b.organization ? -1 : 1))) {
     const { color, label } = colorMap.get(c.organization)
     if (color === OTHERS.color) {
       others ??= { key: 'others', label, color, values: Array(12).fill(0) }
