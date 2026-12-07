@@ -6,12 +6,12 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.errors import DomainError
 from app.models import AbsenceEpisode, AppUser, Reservation, Space
 from app.models.enums import EpisodeOutcome, ReservationStatus, SpaceType
 from app.services import alerts, settings
 
-STEP = timedelta(minutes=5)
 MINUTE = timedelta(minutes=1)
 
 
@@ -61,18 +61,26 @@ def save_space(db: Session, space: Space) -> None:
         db.rollback()
         raise DomainError(409, "SPACE_NAME_TAKEN") from None
 
+def _grid() -> int:
+    return 1 if get_settings().demo_timing else 5
+
+
 def _aligned(t: datetime) -> bool:
-    return t.minute % 5 == 0 and t.second == 0 and t.microsecond == 0
+    return t.minute % _grid() == 0 and t.second == 0 and t.microsecond == 0
 
 
 def _next_boundary(now: datetime) -> datetime:
     """`now` itself when it is on a 5-min boundary."""
-    floor = now.replace(minute=now.minute - now.minute % 5, second=0, microsecond=0)
-    return floor if floor == now else floor + STEP
+    floor = now.replace(minute=now.minute - now.minute % _grid(), second=0, microsecond=0)
+    return floor if floor == now else floor + timedelta(minutes=_grid())
+
+
+def _past() -> timedelta:
+    return timedelta(minutes=5 if get_settings().demo_timing else 0)
 
 
 def valid_new_slot(start_at: datetime, end_at: datetime, now: datetime) -> bool:
-    return _aligned(start_at) and _aligned(end_at) and start_at >= _next_boundary(now) and end_at > start_at
+    return _aligned(start_at) and _aligned(end_at) and start_at >= _next_boundary(now) - _past() and end_at > start_at
 
 
 def _fits(db: Session, space: Space, start_at: datetime, end_at: datetime) -> bool:

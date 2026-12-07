@@ -27,6 +27,7 @@ class MeOut(Profile):
     role: Literal["employee", "facility_manager", "staff"]
     absence_delay_min: int | None  # the company's setting D; None for staff
     calendar: CalendarState
+    demo_timing: bool = False  # staging demo: 1-min grid, starts up to 5 min in the past
     can_switch_view: bool = False  # staff account also in a company: may send X-OptiSpace-View: company
 
 

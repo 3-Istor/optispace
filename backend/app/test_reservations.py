@@ -267,3 +267,19 @@ def test_reservations_mine(client, db, frozen_clock):
         "end_at": iso(at("11:00")), "status": "active", "released_at": None, "release_at": iso(at("10:10")),
         "absent_since": iso(at("10:00")),
     }
+
+
+def test_demo_timing_grid_and_past_start(client, db, frozen_clock, settings_env):
+    booth1, booth2, booth3 = (make_space(db, f"Bulle {n}") for n in (1, 2, 3))
+    assert code(post(client, booth1, at("10:01"), at("10:30"))) == (422, "INVALID_SLOT")  # off by default
+    settings_env(DEMO_TIMING="true")
+
+    assert post(client, booth1, at("10:01"), at("10:31")).status_code == 201
+    assert post(client, booth2, at("09:55"), at("10:30")).status_code == 201  # 5 min ago
+    assert code(post(client, booth3, at("09:54"), at("10:30"))) == (422, "INVALID_SLOT")
+
+
+def test_me_exposes_demo_timing(client, settings_env):
+    assert client.get("/api/v1/me").json()["demo_timing"] is False
+    settings_env(DEMO_TIMING="true")
+    assert client.get("/api/v1/me").json()["demo_timing"] is True

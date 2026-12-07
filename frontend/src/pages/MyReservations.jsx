@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { errorText, floorLabel, SPACE_STATES, SPACE_TYPES } from '../messages.js'
 import { Link } from '../router.jsx'
-import { dayLabel, fmtDuration, fmtLongDay, fmtTime, fromParis, toParis } from '../time.js'
+import { SLOT_MIN, dayLabel, fmtDuration, fmtLongDay, fmtTime, fromParis, toParis } from '../time.js'
 import { usePolling } from '../usePolling.js'
 import { Button } from '../ui/Button.jsx'
 import { ConfirmDialog } from '../ui/ConfirmDialog.jsx'
@@ -308,13 +308,13 @@ function EditReservation({ reservation: r, spaces, name, onClose, onSaved }) {
           )}
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12 }}>
             <label className="field"><span className="lbl">Début</span>
-              <input className="input num" type="time" step="300" required disabled={started} style={{ width: '100%' }} {...field('start')} />
+              <input className="input num" type="time" step={SLOT_MIN * 60} required disabled={started} style={{ width: '100%' }} {...field('start')} />
             </label>
             <label className="field"><span className="lbl">Fin</span>
-              <input className="input num" type="time" step="300" required style={{ width: '100%' }} {...field('end')} />
+              <input className="input num" type="time" step={SLOT_MIN * 60} required style={{ width: '100%' }} {...field('end')} />
             </label>
           </div>
-          <span className="muted" style={{ fontSize: 12 }}>Créneaux par pas de 5 minutes, dans les durées autorisées pour cet espace.</span>
+          <span className="muted" style={{ fontSize: 12 }}>Créneaux par pas de {SLOT_MIN} {SLOT_MIN > 1 ? 'minutes' : 'minute'}, dans les durées autorisées pour cet espace.</span>
         </div>
         <div className="drawer-f">
           <Button onClick={close}>Annuler</Button>

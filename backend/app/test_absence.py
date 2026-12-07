@@ -237,3 +237,13 @@ def test_cancel_closes_episode(client, db, space, reservation, frozen_clock):
     assert (episode.outcome, episode.closed_at) == (EpisodeOutcome.CANCELLED, at("10:03"))
     assert reservation.status == ReservationStatus.CANCELLED
     assert sent(db, RELEASED) == []
+
+
+def test_demo_timing_warns_then_releases_after_30_seconds(db, space, reservation, settings_env):
+    settings_env(DEMO_TIMING="true")
+    heartbeats(db, space, PRESENT, at("09:59:50"), at("10:00:50"))
+    heartbeats(db, space, ABSENT, at("10:01"), at("10:02"))
+
+    [episode] = episodes(db)
+    assert (episode.kind, episode.opened_at, episode.deadline_at) == (EpisodeKind.EARLY_DEPARTURE, at("10:01:30"), at("10:02"))
+    assert reservation.released_at == at("10:02")

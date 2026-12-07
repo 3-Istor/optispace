@@ -25,3 +25,5 @@ env:
   value: "https://auth.3istor.com/realms/iot-staging"
 - name: ALLOW_SIMULATED_TELEMETRY
   value: "true"
+- name: DEMO_TIMING
+  value: "true"
