@@ -239,7 +239,7 @@ export function Spaces() {
       </div>
       <div role="tabpanel" id="page-panel" aria-labelledby={`page-${pageTab}`} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {pageTab === 'add' ? (
-          <AddTab spaces={spaces} free={free} device={inst && !inst.space_id ? device : ''} deviceOf={deviceOf} settings={data.settings} known={known}
+          <AddTab spaces={spaces} free={free} device={inst && !inst.space_id ? device : ''} unprepared={!!inst && !inst.space_id && !inst.control_ready} deviceOf={deviceOf} settings={data.settings} known={known}
             busy={busy} onAttach={attach} onSaved={land} />
         ) : waiting ? <Loader label="Chargement de l’espace" /> : (
           <>
@@ -266,38 +266,59 @@ export function Spaces() {
   )
 }
 
-// « Ajouter un espace »: a new space or a box-less existing one, the box column beside it.
-function AddTab({ spaces, free, device, deviceOf, settings, known, busy, onAttach, onSaved }) {
+// « Ajouter un espace »: a scanned box first asks where it goes (existing space or new one), then shows that branch.
+function AddTab({ spaces, free, device, unprepared, deviceOf, settings, known, busy, onAttach, onSaved }) {
   const box = free.some((i) => i.device_id === device) ? device : '' // the scanned box; drops out once attached
-  const [mode, setMode] = useState('new')
+  const [mode, setMode] = useState(null) // null = choice step
   const [target, setTarget] = useState(null)
+  const step = box ? mode : 'new'
+  const empty = spaces.filter((s) => !deviceOf[s.id]).length
+  const cards = [
+    ['existing', 'Dans un espace existant', empty ? `${empty} espace${empty > 1 ? 's' : ''} sans boîtier` : 'Aucun espace sans boîtier', 'M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16M2 21h20M9 21v-5h6v5M9 8h.01M15 8h.01M9 12h.01M15 12h.01', !empty],
+    ['new', 'Créer un nouvel espace', 'Photo ou saisie, puis réglages du boîtier', 'M12 5v14M5 12h14'],
+  ]
   return (
     <div className="cols" style={{ display: 'grid', gridTemplateColumns: box ? 'minmax(0, 1.15fr) minmax(0, 1fr)' : 'minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
-        {box && (
-          <Seg role="group" aria-label="Où installer le boîtier" style={{ alignSelf: 'flex-start' }}>
-            {[['new', 'Nouvel espace'], ['existing', 'Espace existant']].map(([m, label]) => (
-              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{label}</button>
+        {box && !step && (
+          <>
+            <h2 style={{ fontSize: 22 }}>Où installer ce boîtier ?</h2>
+            {cards.map(([m, title, sub, d, off]) => (
+              <button key={m} type="button" className="card" disabled={off} onClick={() => setMode(m)}
+                style={{ width: '100%', minHeight: 76, padding: 16, display: 'flex', alignItems: 'center', gap: 14, font: 'inherit', color: off ? '#8A94A3' : 'inherit', textAlign: 'left', cursor: off ? 'default' : 'pointer' }}>
+                <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 8, background: '#EEF1F5', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><Icon d={d} /></span>
+                <span style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1, minWidth: 0 }}>
+                  <span style={{ fontSize: 16, fontWeight: 500 }}>{title}</span>
+                  <span className="muted" style={{ fontSize: 13 }}>{sub}</span>
+                </span>
+                <Icon d="M9 5l7 7-7 7" size={18} />
+              </button>
             ))}
-          </Seg>
+            <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>Pour remplacer le boîtier d’une salle déjà équipée, détachez d’abord l’ancien.</p>
+          </>
         )}
-        {box && mode === 'existing' && (
+        {box && step && (
+          <button type="button" onClick={() => setMode(null)} style={{ alignSelf: 'flex-start', minHeight: 38, border: 0, background: 'none', color: '#1E56D6', font: 'inherit', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+            <Icon d="M15 5l-7 7 7 7" size={16} />Changer de choix
+          </button>
+        )}
+        {box && step === 'existing' && (
           <section className="card rows" aria-labelledby="att-h">
             <div style={{ padding: '18px 16px 14px' }}>
-              <h2 id="att-h" style={{ fontSize: 17 }}>Associer à un espace existant</h2>
+              <h2 id="att-h" style={{ fontSize: 17 }}>Choisir l’espace</h2>
               <span className="muted" style={{ fontSize: 13 }}>Le boîtier {box} rejoint l’espace choisi.</span>
             </div>
             <div role="radiogroup" aria-labelledby="att-h">
-              {[...spaces].sort(byName).map((s) => {
-                const taken = !!deviceOf[s.id] // no direct replacement: OptiSpace detaches the old box first
+              {[...spaces].sort((a, b) => !!deviceOf[a.id] - !!deviceOf[b.id] || byName(a, b)).map((s) => {
+                const taken = !!deviceOf[s.id] // the FM detaches the current box first
                 return (
                   <label key={s.id} className="hl" aria-disabled={taken || undefined}
                     style={{ gridTemplateColumns: '18px minmax(0, 1fr)', cursor: taken ? 'default' : 'pointer', color: taken ? '#8A94A3' : undefined }}>
                     <input type="radio" name="att-space" disabled={taken} checked={target === s.id} onChange={() => setTarget(s.id)} style={{ width: 18, height: 18, margin: 0 }} />
                     <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.4 }}>
                       <span style={{ fontWeight: 500 }}>{s.name}</span>
-                      <span style={{ fontSize: 12, color: '#8A94A3' }}>{s.code} · {floorLabel(s.floor)} · {SPACE_TYPES[s.type]}</span>
-                      {taken && <span style={{ fontSize: 12 }}>Boîtier encore associé : à détacher par OptiSpace</span>}
+                      {taken ? <span style={{ fontSize: 12 }}>Détachez d’abord le boîtier actuel</span>
+                        : <span style={{ fontSize: 12, color: '#8A94A3' }}>{s.code} · {floorLabel(s.floor)} · {SPACE_TYPES[s.type]}</span>}
                     </span>
                   </label>
                 )
@@ -309,8 +330,9 @@ function AddTab({ spaces, free, device, deviceOf, settings, known, busy, onAttac
             </div>
           </section>
         )}
-        {/* Hidden, not unmounted: switching mode or box keeps what the FM typed. */}
-        <div hidden={!!box && mode === 'existing'}>
+        {unprepared && <p className="muted" role="status" style={{ margin: 0 }}>Ce boîtier doit être préparé par OptiSpace.</p>}
+        {/* Hidden, not unmounted: going back to the choice keeps what the FM typed. */}
+        <div hidden={step !== 'new' || unprepared}>
           <SpaceForm space={{ type: 'meeting_room' }} settings={settings} known={known} embedded submitLabel="Enregistrer l’espace" onSaved={(s) => onSaved(s, !!box)}
             saveRequest={box ? (b) => api.post(`/installations/${encodeURIComponent(box)}/space`, b) : undefined} />
         </div>

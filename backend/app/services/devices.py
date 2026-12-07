@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.errors import DomainError
 from app.models import AbsenceEpisode, AppUser, Device, Observation, Space
+from app.models.device_installation import DeviceInstallation
 from app.models.enums import EpisodeOutcome, NotificationType, SealState, SpaceState
 from app.schemas.telemetry import TelemetryIn
 from app.services import absence, booking, occupancy
@@ -17,11 +18,13 @@ MAX_CLOCK_SKEW = timedelta(seconds=60)
 
 
 def get(db: Session, device_id: str, organization: str | None) -> Device:
-    """`organization=None` (staff) finds any device; otherwise only those of that company's spaces."""
+    """`organization=None` (staff) finds any device; otherwise only the company's: enrolled to it, or
+    (legacy, no installation row) placed in one of its spaces."""
     device = db.get(Device, device_id)
     if device is not None and organization is not None:
+        install = db.get(DeviceInstallation, device_id)
         space = device.space_id and db.get(Space, device.space_id)
-        if not space or space.organization != organization:
+        if (install.organization if install else space and space.organization) != organization:
             device = None
     if device is None:
         raise DomainError(404, "DEVICE_NOT_FOUND")
@@ -52,19 +55,24 @@ def _reseal(db: Session, device: Device) -> None:
     device.seal = SealState.SEALED
 
 
-def assign(db: Session, device_id: str, space_id: UUID | None) -> Device:
-    """Always reseals, even when the space does not change."""
-    device = get(db, device_id, None)
+def assign(db: Session, device_id: str, space_id: UUID | None, organization: str) -> Device:
+    """Always reseals, even when the space does not change. The control token is kept."""
+    device = get(db, device_id, organization)
     if space_id is not None:
-        if db.get(Space, space_id) is None:
+        space = db.get(Space, space_id)
+        if space is None or space.organization != organization:
             raise DomainError(404, "SPACE_NOT_FOUND")
         if db.scalar(select(Device.id).where(Device.space_id == space_id)) not in (None, device_id):
             raise DomainError(409, "SPACE_HAS_DEVICE")
-    from app.services.installation import invalidate
-    invalidate(db, device_id)
+    if db.get(DeviceInstallation, device_id) is None:  # legacy box: record its company before it may leave the space
+        db.add(DeviceInstallation(device_id=device_id, organization=organization))
     _reseal(db, device)
     device.space_id = space_id
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.flush()
+    except IntegrityError:  # device.space_id is unique: a concurrent assign lands here
+        raise DomainError(409, "SPACE_HAS_DEVICE") from None
     return device
 
 

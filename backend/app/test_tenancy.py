@@ -260,32 +260,34 @@ def test_unassigned_devices_are_visible_to_staff_only(client, claims, db):
     assert listed["esp32-NEW"]["space"] is None
 
 
-def test_staff_assigns_a_device_to_a_space_of_any_company(client, claims, db):
-    _new_device(db)
+def test_fm_attaches_only_own_company_boxes_to_own_spaces(client, claims, db):
+    db.add(Device(id="esp32-0123456789AB", first_seen_at=at("09:00"), last_seen_at=at("09:00")))
+    db.commit()
+    a1 = make_space(db, "A1", device=False)
     b1 = make_space(db, "B1", organization="demo-b", device=False)
     act_as(claims, "staff", None, "project-members")
-    assert client.patch("/api/v1/devices/esp32-NEW", json={"space_id": str(b1.id)}).status_code == 200
-
-    act_as(claims, "fm-b", "demo-b", "facility-managers")
-    listed = {d["id"]: d for d in client.get("/api/v1/devices").json()}
-    assert listed["esp32-NEW"]["space"]["organization"] == "demo-b"
-    assert client.post("/api/v1/devices/esp32-NEW/unseal", json={"confirm": True}).status_code == 200
+    assert client.post("/api/v1/staff/device-installations",
+                       json={"device_id": "esp32-0123456789AB", "organization": "demo-b"}).status_code == 200
 
     act_as(claims, "fm-a", "demo-a", "facility-managers")
-    assert "esp32-NEW" not in [d["id"] for d in client.get("/api/v1/devices").json()]
-    response = client.post("/api/v1/devices/esp32-NEW/seal")
+    assert "esp32-0123456789AB" not in [d["id"] for d in client.get("/api/v1/devices").json()]
+    response = client.patch("/api/v1/devices/esp32-0123456789AB", json={"space_id": str(a1.id)})
     assert (response.status_code, response.json()) == (404, {"detail": "DEVICE_NOT_FOUND"})
 
+    act_as(claims, "fm-b", "demo-b", "facility-managers")
+    assert client.patch("/api/v1/devices/esp32-0123456789AB", json={"space_id": str(a1.id)}).status_code == 404
+    assert client.patch("/api/v1/devices/esp32-0123456789AB", json={"space_id": str(b1.id)}).status_code == 200
+    listed = {d["id"]: d for d in client.get("/api/v1/devices").json()}
+    assert listed["esp32-0123456789AB"]["space"]["organization"] == "demo-b"
 
-def test_only_staff_assign_devices(client, claims, db):
+
+def test_only_fm_patch_devices(client, claims, db):
     _new_device(db)
     forbidden = (403, {"detail": "FORBIDDEN"})
 
-    act_as(claims, "fm-a", "demo-a", "facility-managers")
+    act_as(claims, "staff", None, "project-members")
     response = client.patch("/api/v1/devices/esp32-NEW", json={"space_id": None})
     assert (response.status_code, response.json()) == forbidden
-
-    act_as(claims, "staff", None, "project-members")
     response = client.post("/api/v1/devices/esp32-NEW/seal")
     assert (response.status_code, response.json()) == forbidden
 

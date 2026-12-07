@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.models import AbsenceEpisode, AppUser, Device, Notification, Reservation, Space, SpaceStatus
 from app.models.enums import EpisodeKind, NotificationType, Presence, SealState, SpaceType
+from app.models.device_installation import DeviceInstallation
 from app.services import devices
 from app.testkit import assert_no_space_name, make_space as make_space_with_device
 
@@ -70,12 +71,13 @@ def test_list_devices(client, db, claims):
     assert response.status_code == 200
     assert response.json() == [
         {
-            "id": "esp32-000000000001", "space": None, "seal": "sealed", "online": False,
+            "id": "esp32-000000000001", "space": None, "organization": None, "seal": "sealed", "online": False,
             "firmware_version": "0.3.0", "first_seen_at": "2026-11-02T08:00:00Z",
             "last_seen_at": "2026-11-02T08:59:30Z",
         },
         {
-            "id": DEVICE, "space": {"id": str(space.id), "code": space.code, "name": None, "organization": "demo-a"}, "seal": "unsealed", "online": True,
+            "id": DEVICE, "space": {"id": str(space.id), "code": space.code, "name": None, "organization": "demo-a"},
+            "organization": "demo-a", "seal": "unsealed", "online": True,
             "firmware_version": "0.3.0", "first_seen_at": "2026-11-02T08:00:00Z",
             "last_seen_at": "2026-11-02T08:59:31Z",
         },
@@ -123,15 +125,13 @@ def test_assign_reseals(client, db, claims):
     first, second = make_space(db), make_space(db, "Salle Lovelace")
     make_device(db, space=first, seal=SealState.UNSEALED)
     db.commit()
-    as_staff(claims)
+    as_fm(claims)
 
     moved = client.patch(f"/api/v1/devices/{DEVICE}", json={"space_id": str(second.id)})
     assert moved.status_code == 200
-    assert (moved.json()["space"], moved.json()["seal"]) == ({"id": str(second.id), "code": second.code, "name": None, "organization": "demo-a"}, "sealed")
+    assert (moved.json()["space"], moved.json()["seal"]) == ({"id": str(second.id), "code": second.code, "name": "Salle Lovelace", "organization": "demo-a"}, "sealed")
 
-    as_fm(claims)
     assert client.post(f"/api/v1/devices/{DEVICE}/unseal", json={"confirm": True}).status_code == 200
-    as_staff(claims)
     removed = client.patch(f"/api/v1/devices/{DEVICE}", json={"space_id": None})
     assert (removed.json()["space"], removed.json()["seal"]) == (None, "sealed")
     db.expire_all()
@@ -139,14 +139,18 @@ def test_assign_reseals(client, db, claims):
 
 
 def test_assign_errors(client, db, claims):
-    as_staff(claims)
+    as_fm(claims)
     space = make_space(db)
+    foreign = Space(organization="demo-b", name="B", type=SpaceType.INDIVIDUAL_BOOTH, capacity=1)
+    db.add(foreign)
     make_device(db)
     make_device(db, "esp32-000000000001", space=space)
+    db.add(DeviceInstallation(device_id=DEVICE, organization="demo-a"))
     db.commit()
 
     for device_id, space_id, expected in (
         (DEVICE, str(uuid4()), (404, "SPACE_NOT_FOUND")),
+        (DEVICE, str(foreign.id), (404, "SPACE_NOT_FOUND")),
         (DEVICE, str(space.id), (409, "SPACE_HAS_DEVICE")),
         ("esp32-FFFFFFFFFFFF", None, (404, "DEVICE_NOT_FOUND")),
     ):
@@ -154,6 +158,46 @@ def test_assign_errors(client, db, claims):
         assert (response.status_code, response.json()["detail"]) == expected
     # reassigning a device to its own space is allowed
     assert client.patch("/api/v1/devices/esp32-000000000001", json={"space_id": str(space.id)}).status_code == 200
+
+
+def test_staff_cannot_patch_device(client, db, claims):
+    make_device(db)
+    db.commit()
+    as_staff(claims)
+    assert client.patch(f"/api/v1/devices/{DEVICE}", json={"space_id": None}).status_code == 403
+
+
+def test_fm_scope_follows_installation(client, db, claims):
+    """An FM lists, reads and moves its enrolled boxes, placed or not, and never another company's."""
+    space = make_space(db)
+    mine, theirs = "esp32-00000000000A", "esp32-00000000000B"
+    make_device(db, mine)
+    make_device(db, theirs, space=space)  # sits in demo-a's space but is enrolled to demo-b
+    db.add_all([DeviceInstallation(device_id=mine, organization="demo-a", credential_hash="h"),
+                DeviceInstallation(device_id=theirs, organization="demo-b", credential_hash="h")])
+    db.commit()
+    as_fm(claims)
+
+    listing = client.get("/api/v1/devices").json()
+    assert [(d["id"], d["organization"]) for d in listing] == [(mine, "demo-a")]
+    assert client.get(f"/api/v1/devices/{theirs}").status_code == 404
+    assert client.patch(f"/api/v1/devices/{theirs}", json={"space_id": None}).status_code == 404
+
+    attached = client.patch(f"/api/v1/devices/{mine}", json={"space_id": str(space.id)})
+    assert attached.status_code == 409  # the other company's box still occupies it
+    assert client.patch(f"/api/v1/devices/{mine}", json={"space_id": None}).status_code == 200
+    db.expire_all()
+    assert db.get(DeviceInstallation, mine).credential_hash == "h"  # token kept
+
+
+def test_detached_legacy_box_stays_with_the_company(client, db, claims):
+    """A box placed before NFC enrollment has no installation row: detaching it must not orphan it."""
+    make_device(db, space=make_space(db))
+    db.commit()
+    as_fm(claims)
+
+    assert client.patch(f"/api/v1/devices/{DEVICE}", json={"space_id": None}).status_code == 200
+    assert [d["id"] for d in client.get("/api/v1/devices").json()] == [DEVICE]
 
 
 def test_unseal_requires_confirmation(client, db, fm):
@@ -214,14 +258,12 @@ def test_reseal_alerts_fms(client, db, claims, fms):
 
     client.post(f"/api/v1/devices/{DEVICE}/seal")
     client.post(f"/api/v1/devices/{DEVICE}/seal")  # already sealed: no alert
-    as_staff(claims)
     client.patch(f"/api/v1/devices/{DEVICE}", json={"space_id": str(other.id)})  # sealed: no alert
     assert alerts(db) == [resealed]
 
     client.patch(f"/api/v1/devices/{DEVICE}", json={"space_id": str(space.id)})
     as_fm(claims)
     client.post(f"/api/v1/devices/{DEVICE}/unseal", json={"confirm": True})
-    as_staff(claims)
     client.patch(f"/api/v1/devices/{DEVICE}", json={"space_id": str(other.id)})  # moving an unsealed device
 
     assert alerts(db) == [resealed, resealed]
@@ -278,15 +320,12 @@ def test_staff_never_gets_space_names(client, db, claims):
 
     listing = client.get("/api/v1/staff/spaces").json()
     devs = client.get("/api/v1/devices").json()
-    patched = client.patch("/api/v1/devices/esp32-AAAAAAAAAAAA", json={"space_id": str(spare.id)}).json()
 
-    for body in (listing, devs, patched):
+    for body in (listing, devs):
         assert_no_space_name(body, NAME)
     item = next(d for d in devs if d["space"] and d["space"]["id"] == str(space.id))
     assert item["space"]["code"] == "S-" + space.id.hex[:6].upper()
     assert item["space"]["name"] is None
-    assert patched["space"]["name"] is None
-    assert patched["space"]["code"] == "S-" + spare.id.hex[:6].upper()
 
 
 def test_fm_still_gets_space_names(client, db, claims):
