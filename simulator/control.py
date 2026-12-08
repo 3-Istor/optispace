@@ -22,6 +22,7 @@ def main():
     if not token:
         parser.error('Set DEVICE_CONTROL_TOKEN for an enrolled test device.')
     boot, result, last = str(uuid.uuid4()), None, None
+    ready_at = 0.0
     ssid = 'Entreprise'
     networks = [
         {'ssid':'Entreprise', 'rssi':-42, 'security':'personal'},
@@ -34,9 +35,9 @@ def main():
         'moving_thresholds': [50]*9, 'stationary_thresholds': [0, 0]+[40]*7}}
     while True:
         body = {'device_id': args.device, 'boot_id': boot, 'wifi_ssid': ssid, 'wifi_rssi': -55,
-                'radar_ids': [1], 'result': result}
+                'radar_ids': [1], 'result': result if time.monotonic() >= ready_at else None}
         request = urllib.request.Request(args.url+'/api/v1/device-control/poll', method='POST',
-            data=json.dumps(body).encode(), headers={'Content-Type':'application/json','X-Device-Token':token})
+            data=json.dumps(body).encode(), headers={'Content-Type':'application/json','X-Device-Token':token,'X-Device-Audio':'1'})
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
                 command = json.load(response)['command']
@@ -44,12 +45,13 @@ def main():
                 result = None
             elif command['id'] != last:
                 last = command['id']; p = command['payload']
+                ready_at = time.monotonic() + {'identify': 3.2, 'test_detection': 30}.get(command['kind'], 0)
                 result = {'command_id': last, 'ok': True}
                 if command['kind'] == 'scan_wifi':
                     result['networks'] = networks
                 elif command['kind'] == 'set_wifi':
                     ssid = p['ssid']
-                else:
+                elif command['kind'] in ('read_radar','set_range'):
                     if command['kind'] == 'set_range':
                         if p['expected_revision'] != snapshot['revision'] or p['expected_gate_cm'] != snapshot['gate_cm']:
                             result = {'command_id':last,'ok':False,'error_code':'CONFIGURATION_MODIFIEE_RELIRE'}

@@ -60,6 +60,7 @@ def invalidate(db, device_id):
     """Revokes control (company change); enrollment must be explicitly renewed."""
     install = db.get(DeviceInstallation, device_id)
     if install:
+        install.audio_available = False
         install.credential_hash = None
         install.last_contact_at = None
         install.radar_ids, install.radar_configs = [], {}
@@ -142,7 +143,7 @@ def view(db, device_id, organization):
         latest = None
     db.commit()
     return {"device_id": device.id, "space_id": device.space_id, "seal": device.seal,
-            "control_ready": bool(install.credential_hash), "online": online(install),
+            "audio_available": install.audio_available, "control_ready": bool(install.credential_hash), "online": online(install),
             "telemetry_online": clock.now() - device.last_seen_at < occupancy.STALE_AFTER,
             "last_contact_at": install.last_contact_at, "wifi_ssid": install.wifi_ssid,
             "wifi_rssi": install.wifi_rssi, "radar_ids": install.radar_ids,
@@ -168,6 +169,8 @@ def enqueue(db, device_id, user, body: CommandIn):
     if active_command(db, device_id):
         raise DomainError(409, "COMMAND_IN_PROGRESS")
     payload, secret = {}, None
+    if body.kind in ("identify", "test_detection") and not install.audio_available:
+        raise DomainError(409, "AUDIO_UNAVAILABLE")
     if body.kind == "set_wifi":
         if not body.ssid or not body.ssid.strip() or len(body.ssid.encode()) > 32 or body.password is None:
             raise DomainError(422, "INVALID_WIFI")
@@ -176,7 +179,7 @@ def enqueue(db, device_id, user, body: CommandIn):
             raise DomainError(422, "INVALID_WIFI")
         payload = {"ssid": body.ssid}
         secret = _cipher().encrypt(json.dumps({"password": password}).encode()).decode()
-    elif body.kind != "scan_wifi":
+    elif body.kind in ("read_radar", "set_range", "test_detection"):
         if body.radar_id not in install.radar_ids:
             raise DomainError(409, "RADAR_UNAVAILABLE")
         payload = {"radar_id": body.radar_id}
@@ -191,7 +194,8 @@ def enqueue(db, device_id, user, body: CommandIn):
                 raise DomainError(409, "RADAR_CONFIG_CHANGED")
             payload |= body.model_dump(include={"moving_max_gate", "stationary_max_gate", "expected_revision", "expected_gate_cm"})
             payload["before"] = current["config"]
-        install.radar_read_required = sorted(set(install.radar_read_required + [body.radar_id]))
+        if body.kind in ("read_radar", "set_range"):
+            install.radar_read_required = sorted(set(install.radar_read_required + [body.radar_id]))
     now = clock.now()
     command = DeviceCommand(device_id=device.id, organization=user.organization, requested_by=user.id,
                             kind=body.kind, payload=payload, secret_payload=secret, created_at=now,
@@ -231,7 +235,7 @@ def _result(db, install, body, command):
         if body.wifi_ssid != command.payload["ssid"]:
             finish(command, "failed", "WIFI_NOT_CONFIRMED")
             return
-    else:
+    elif command.kind in ("read_radar", "set_range"):
         snapshot = result.snapshot
         if snapshot is None or snapshot.radar_id != command.payload["radar_id"]:
             finish(command, "failed", "RADAR_NOT_CONFIRMED")
@@ -247,7 +251,7 @@ def _result(db, install, body, command):
     finish(command, "succeeded")
 
 
-def poll(db, body: PollIn, token):
+def poll(db, body: PollIn, token, *, audio_available=False):
     # Same 401 for missing/unknown/mismatched devices; never accept DEVICE_API_KEY here.
     device = db.get(Device, body.device_id, with_for_update=True, populate_existing=True)
     install = db.get(DeviceInstallation, body.device_id, populate_existing=True)
@@ -268,6 +272,7 @@ def poll(db, body: PollIn, token):
     install.boot_id, install.last_contact_at = body.boot_id, clock.now()
     install.wifi_ssid, install.wifi_rssi = body.wifi_ssid, body.wifi_rssi
     install.radar_ids = sorted(set(body.radar_ids))
+    install.audio_available = audio_available
     outgoing = None
     if command and command.status in ACTIVE:
         command.status, command.leased_boot_id = "running", body.boot_id

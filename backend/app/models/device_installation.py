@@ -20,6 +20,7 @@ class DeviceInstallation(Base):
     wifi_rssi: Mapped[int | None]
     wifi_networks: Mapped[list[dict]] = mapped_column(JSON, default=list)
     wifi_scanned_at: Mapped[datetime | None]
+    audio_available: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     radar_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
     radar_configs: Mapped[dict] = mapped_column(JSON, default=dict)
     radar_read_required: Mapped[list[int]] = mapped_column(JSON, default=list)

@@ -83,9 +83,17 @@ export function BoxControls({ deviceId }) {
   </div>
 }
 
+const AUDIO_STATUS = {
+  identify: { pending: 'Sonnerie en attente du boîtier…', running: 'Identification en cours…', succeeded: 'Sonnerie terminée.' },
+  test_detection: { pending: 'Test en attente du boîtier…', running: 'Test de 30 s en cours. Entrez dans la zone pour entendre le bip.', succeeded: 'Test de détection terminé.' },
+}
+
 function CommandFeedback({ command }) {
   if (!command) return null
-  return <p className="note" role="status">{command.error_code ? errorText({ code: command.error_code }) : command.status === 'succeeded' && command.kind === 'set_wifi' ? 'Wi-Fi connecté.' : COMMAND_STATUS[command.status] ?? command.status}</p>
+  const message = command.error_code ? errorText({ code: command.error_code })
+    : AUDIO_STATUS[command.kind]?.[command.status]
+      ?? (command.status === 'succeeded' && command.kind === 'set_wifi' ? 'Wi-Fi connecté.' : COMMAND_STATUS[command.status])
+  return <p className="note" role="status">{message ?? command.status}</p>
 }
 
 function WifiSignal({ rssi = -80 }) {
@@ -174,9 +182,17 @@ function Radar({ device, stale, refresh }) {
   async function send(kind) {
     if (busy || (kind === 'set_range' && !canApply)) return
     setBusy(true)
-    try { await api.post(`${pathFor(device.device_id)}/commands`, { kind, radar_id: id, ...(kind === 'set_range' ? {
-      moving_max_gate: gate, stationary_max_gate: gate, expected_revision: snapshot.revision, expected_gate_cm: snapshot.gate_cm,
-    } : {}) }); setDraft(null); setConfirm(false); refresh() }
+    try {
+      const command = kind === 'identify' ? { kind } : { kind, radar_id: id }
+      if (kind === 'set_range') Object.assign(command, {
+        moving_max_gate: gate, stationary_max_gate: gate,
+        expected_revision: snapshot.revision, expected_gate_cm: snapshot.gate_cm,
+      })
+      await api.post(`${pathFor(device.device_id)}/commands`, command)
+      if (kind === 'set_range' || kind === 'read_radar') setDraft(null)
+      setConfirm(false)
+      await refresh()
+    }
     catch (e) { toast(errorText(e), 'err') }
     finally { setBusy(false) }
   }
@@ -194,9 +210,13 @@ function Radar({ device, stale, refresh }) {
       <p className="muted">Pas de réglage : {snapshot.gate_cm} cm.</p></>
       : <p className="note">{snapshot ? 'Résolution inconnue : application en mètres indisponible.' : 'Relisez les réglages avant de modifier la portée.'}</p>}
     {!online && remoteUp(device, stale) && <p className="note">Le boîtier doit déclarer un radar UART disponible.</p>}
-    {['read_radar', 'set_range'].includes(device.command?.kind) && <CommandFeedback command={device.command} />}
+    {['read_radar', 'set_range', 'test_detection', 'identify'].includes(device.command?.kind) && <CommandFeedback command={device.command} />}
     <div className="actions"><Button disabled={!online || busy || active} busy={busy} onClick={() => send('read_radar')}>Relire les réglages</Button>
       <Button variant="p" disabled={busy || !canApply} onClick={() => setConfirm(true)}>Appliquer au boîtier</Button></div>
+    {device.audio_available && <div className="actions">
+      <Button disabled={!remoteUp(device, stale) || busy || active} onClick={() => send('identify')}>Faire sonner le boîtier</Button>
+      <Button title={draft !== null && changed ? 'Appliquez la portée avant de la tester.' : undefined} disabled={!online || busy || active || (draft !== null && changed)} onClick={() => send('test_detection')}>Tester la détection (30 s)</Button>
+    </div>}
     <ConfirmDialog open={confirm && canApply} title={`Appliquer la portée de ${rangeText} ?`} confirmLabel="Appliquer" busy={busy} onConfirm={() => send('set_range')} onCancel={() => setConfirm(false)}>
       Le radar sera brièvement en maintenance.
     </ConfirmDialog>

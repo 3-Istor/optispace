@@ -23,10 +23,13 @@ def rig(client, claims):
     assert r.status_code == 200
     token = r.json()['control_token']
     claims['groups'] = ['facility-managers']
-    def poll(result=None, boot='boot-a', ssid='Office'):
-        return client.post('/api/v1/device-control/poll', headers={'X-Device-Token': token}, json={
+    def poll(result=None, boot='boot-a', ssid='Office', audio=False, radars=(1,)):
+        headers = {'X-Device-Token': token}
+        if audio:
+            headers['X-Device-Audio'] = '1'
+        return client.post('/api/v1/device-control/poll', headers=headers, json={
             'device_id': ID, 'boot_id': boot, 'wifi_ssid': ssid, 'wifi_rssi': -55,
-            'radar_ids': [1], 'result': result})
+            'radar_ids': list(radars), 'result': result})
     return poll, token
 
 
@@ -335,3 +338,28 @@ def test_enrolling_for_another_company_detaches_and_revokes(client, claims, db, 
     assert db.get(Device, ID).space_id is None
     claims['groups'] = ['facility-managers']
     assert client.get(BASE).status_code == 404  # no longer demo-a's
+
+def test_audio_commands_use_advertised_hardware_and_preserve_range(client, rig):
+    poll, _ = rig
+    read(client, poll)
+    before = client.get(BASE).json()['radar_configs']
+    def send(kind):
+        return client.post(BASE+'/commands', json={'kind': kind, 'radar_id': 1})
+    assert send('identify').json()['detail'] == 'AUDIO_UNAVAILABLE'
+    assert poll(audio=True, radars=()).is_success
+    assert client.get(BASE).json()['audio_available']
+    assert send('test_detection').json()['detail'] == 'RADAR_UNAVAILABLE'
+    for kind in ('identify', 'test_detection'):
+        cmd = send(kind).json()
+        assert send(kind).status_code == 409
+        delivery = poll(audio=True).json()['command']
+        assert delivery['kind'] == kind and delivery['id'] == cmd['id']
+        assert delivery['payload'] == ({} if kind == 'identify' else {'radar_id': 1})
+        assert poll(audio=True).json()['command']['id'] == cmd['id']
+        assert poll({'command_id':cmd['id'], 'ok':True}, audio=True).json()['command'] is None
+        view = client.get(BASE).json()
+        assert view['command']['status'] == 'succeeded'
+        assert view['radar_configs'] == before and view['radar_read_required'] == []
+    poll(boot='previous-firmware')
+    assert not client.get(BASE).json()['audio_available']
+    assert send('test_detection').json()['detail'] == 'AUDIO_UNAVAILABLE'
