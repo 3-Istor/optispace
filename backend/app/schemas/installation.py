@@ -38,7 +38,7 @@ class RadarSnapshot(StrictModel):
 
 
 class CommandIn(StrictModel):
-    kind: Literal["read_radar", "set_range", "scan_wifi", "set_wifi"]
+    kind: Literal["read_radar", "set_range", "scan_wifi", "set_wifi", "identify", "test_detection"]
     radar_id: int = Field(default=1, strict=True, ge=1, le=3)
     moving_max_gate: Gate | None = None
     stationary_max_gate: Gate | None = None
@@ -76,6 +76,7 @@ class InstallationOut(BaseModel):
     device_id: str
     space_id: UUID | None
     seal: str
+    audio_available: bool
     control_ready: bool
     online: bool
     telemetry_online: bool

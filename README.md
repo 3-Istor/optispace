@@ -186,6 +186,9 @@ Règle pratique : les routes restent fines, les validations vivent dans les sch�
 
 ## Installation d’une salle par NFC (IOT-104)
 
+Sur la fiche d’un boîtier qui annonce `X-Device-Audio: 1`, le facility manager peut le faire sonner (quatre motifs) ou lancer un test de détection de 30 secondes avec le radar sélectionné. Le bip part localement à la détection. Le boîtier confirme la commande quand elle se termine.
+
+
 Le staff ouvre **Préparer un boîtier NFC** (`/install`), renseigne l’identifiant
 `esp32-` suivi de la MAC en majuscules et l’alias Keycloak de l’entreprise.
 Le jeton de contrôle est affiché une seule fois : le provisionner dans

@@ -77,6 +77,7 @@ def attach(device_id: DeviceId, body: AttachIn, user: AppUser = Depends(require_
 
 
 @router.post("/device-control/poll")
-def device_poll(body: PollIn, x_device_token: str = Header(default=""), db: Session = Depends(get_db)):
+def device_poll(body: PollIn, x_device_token: str = Header(default=""),
+                x_device_audio: str = Header(default=""), db: Session = Depends(get_db)):
     """Only this machine route bypasses SSO; authenticated with a unique device token."""
-    return service.poll(db, body, x_device_token)
+    return service.poll(db, body, x_device_token, audio_available=x_device_audio == "1")
