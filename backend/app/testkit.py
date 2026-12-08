@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from app.models import AppUser, Device, Observation, Reservation, Space
 from app.models.enums import ObservationKind, Presence, SealState, Source, SpaceType
 from app.services import absence, occupancy
+from app.services.notifications import iso  # noqa: F401  re-exported to the tests
 
 PARIS = ZoneInfo("Europe/Paris")
 SEC = timedelta(seconds=1)
@@ -15,10 +16,6 @@ MIN = timedelta(minutes=1)
 
 def at(hhmm: str, day: int = 2) -> datetime:
     return datetime(2026, 11, day, *map(int, hhmm.split(":")), tzinfo=PARIS)
-
-
-def iso(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def make_user(db, sub="u2", **fields) -> AppUser:

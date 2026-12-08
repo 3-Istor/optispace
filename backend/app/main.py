@@ -5,7 +5,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.database import check_database_connection, is_database_enabled
 from app.errors import DomainError, domain_error_handler
 from app.routers import ai, alerts, calendar, devices, insights, me, notifications, platform, push, reservations, spaces, staff, telemetry
 from app.routers import settings as settings_routes
@@ -45,34 +44,7 @@ app.add_middleware(
 )
 
 
-# Template and ops routes stay out of the public API docs.
-@app.get("/", include_in_schema=False)
-async def root():
-    return {
-        "message": "Bienvenue sur l'API Cloud Native Template",
-        "version": "1.0.0",
-        "endpoints": {
-            "hello": "/api/hello",
-            "database": "/api/db/status",
-            "health": "/health",
-        },
-    }
-
-
-@app.get("/api/hello", include_in_schema=False)
-async def say_hello():
-    return {"message": "Hello from FastAPI"}
-
-
-@app.get("/api/db/status", include_in_schema=False)
-async def database_status():
-    enabled = is_database_enabled()
-    return {
-        "enabled": enabled,
-        "type": settings.db_type if enabled else None,
-        "connected": check_database_connection() if enabled else False,
-    }
-
+# Probed by the deployment; kept out of the public API docs.
 @app.get("/health", include_in_schema=False)
 async def health_check():
     return {"status": "healthy"}

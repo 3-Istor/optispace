@@ -68,16 +68,11 @@ Le backend est exposé sur http://localhost:8081 et le frontend sur http://local
 
 ### Base de données
 
-La configuration est pilotée par variables d’environnement. Le backend accepte trois modes :
-
-- `DB_ENABLED=true` et `DB_TYPE=sqlite` pour un mode local sans dépendance externe
-- `DB_ENABLED=true` et `DB_TYPE=postgres` pour PostgreSQL
-- `DB_ENABLED=false` pour désactiver toute connexion à la base
+La configuration est pilotée par variables d’environnement : `DB_TYPE=sqlite` (local, sans dépendance externe) ou `DB_TYPE=postgres`.
 
 Exemple minimal pour SQLite :
 
 ```env
-DB_ENABLED=true
 DB_TYPE=sqlite
 SQLITE_PATH=./app.db
 ```
