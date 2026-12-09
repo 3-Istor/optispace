@@ -23,10 +23,12 @@ def rig(client, claims):
     assert r.status_code == 200
     token = r.json()['control_token']
     claims['groups'] = ['facility-managers']
-    def poll(result=None, boot='boot-a', ssid='Office', audio=False, radars=(1,)):
+    def poll(result=None, boot='boot-a', ssid='Office', audio=False, radars=(1,), radar_count=None):
         headers = {'X-Device-Token': token}
         if audio:
             headers['X-Device-Audio'] = '1'
+        if radar_count is not None:
+            headers['X-Device-Radar-Count'] = str(radar_count)
         return client.post('/api/v1/device-control/poll', headers=headers, json={
             'device_id': ID, 'boot_id': boot, 'wifi_ssid': ssid, 'wifi_rssi': -55,
             'radar_ids': list(radars), 'result': result})
@@ -101,6 +103,54 @@ def test_changes_to_sensitivity_are_not_confirmed(client, rig):
     wrong = snapshot(6); wrong['config']['moving_thresholds'][4] = 77
     poll({'command_id':cmd['id'], 'ok':True, 'snapshot':wrong})
     assert client.get(BASE).json()['command']['error_code'] == 'RADAR_NOT_CONFIRMED'
+
+
+def test_two_radars_keep_independent_ranges_and_detection_tests(client, rig):
+    poll, _ = rig
+    def online(result=None):
+        response = poll(result, radars=(1, 2), audio=True, radar_count=2)
+        assert response.status_code == 200
+        return response.json()['command']
+
+    def dispatch(kind, radar_id, **params):
+        response = client.post(BASE+'/commands', json={'kind': kind, 'radar_id': radar_id, **params})
+        assert response.status_code == 201 and response.json()['radar_id'] == radar_id
+        command = online()
+        assert command['id'] == response.json()['id'] and command['payload']['radar_id'] == radar_id
+        return command['id']
+
+    assert poll().status_code == 200 and client.get(BASE).json()['radar_count'] is None
+    assert poll(radars=(1,), radar_count=2).status_code == 200
+    view = client.get(BASE).json()
+    assert view['radar_count'] == 2 and view['radar_ids'] == [1]
+    assert client.post(BASE+'/commands', json={'kind': 'read_radar', 'radar_id': 2}).json()['detail'] == 'RADAR_UNAVAILABLE'
+    online()
+    radar1 = snapshot(2, 2)
+    radar2 = snapshot(7, 7) | {'radar_id': 2, 'revision': 456, 'gate_cm': 20}
+    for measurement in (radar1, radar2):
+        cmd = dispatch('read_radar', measurement['radar_id'])
+        online({'command_id': cmd, 'ok': True, 'snapshot': measurement})
+
+    write = {'moving_max_gate': 3, 'stationary_max_gate': 3,
+             'expected_revision': radar2['revision'], 'expected_gate_cm': radar2['gate_cm']}
+    wrong_port = client.post(BASE+'/commands', json={'kind': 'set_range', 'radar_id': 1, **write})
+    assert wrong_port.json()['detail'] == 'RADAR_CONFIG_CHANGED'
+    cmd = dispatch('set_range', 2, **write)
+    online({'command_id': cmd, 'ok': True, 'snapshot': radar1})
+    view = client.get(BASE).json()
+    assert view['radar_configs'] == {'1': radar1, '2': radar2} and view['radar_read_required'] == [2]
+    assert view['command']['radar_id'] == 2 and view['command']['error_code'] == 'RADAR_NOT_CONFIRMED'
+    cmd = dispatch('read_radar', 2)
+    online({'command_id': cmd, 'ok': True, 'snapshot': radar2})
+    cmd = dispatch('set_range', 2, **write)
+    updated = radar2 | {'revision': 789, 'config': {**radar2['config'], 'moving_max_gate': 3, 'stationary_max_gate': 3}}
+    online({'command_id': cmd, 'ok': True, 'snapshot': updated})
+    assert client.get(BASE).json()['radar_configs'] == {'1': radar1, '2': updated}
+    for radar_id in (2, 1):
+        cmd = dispatch('test_detection', radar_id)
+        online({'command_id': cmd, 'ok': True})
+        feedback = client.get(BASE).json()['command']
+        assert feedback['radar_id'] == radar_id and feedback['status'] == 'succeeded'
 
 
 def test_expiry_restart_and_command_exclusion(client, rig, frozen_clock):
