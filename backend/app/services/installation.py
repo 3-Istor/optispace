@@ -61,6 +61,7 @@ def invalidate(db, device_id):
     install = db.get(DeviceInstallation, device_id)
     if install:
         install.audio_available = False
+        install.radar_count = None
         install.credential_hash = None
         install.last_contact_at = None
         install.radar_ids, install.radar_configs = [], {}
@@ -146,7 +147,7 @@ def view(db, device_id, organization):
             "audio_available": install.audio_available, "control_ready": bool(install.credential_hash), "online": online(install),
             "telemetry_online": clock.now() - device.last_seen_at < occupancy.STALE_AFTER,
             "last_contact_at": install.last_contact_at, "wifi_ssid": install.wifi_ssid,
-            "wifi_rssi": install.wifi_rssi, "radar_ids": install.radar_ids,
+            "wifi_rssi": install.wifi_rssi, "radar_ids": install.radar_ids, "radar_count": install.radar_count,
             "wifi_networks": install.wifi_networks, "wifi_scanned_at": install.wifi_scanned_at,
             "radar_configs": install.radar_configs, "command": latest,
             "radar_read_required": install.radar_read_required,
@@ -251,7 +252,7 @@ def _result(db, install, body, command):
     finish(command, "succeeded")
 
 
-def poll(db, body: PollIn, token, *, audio_available=False):
+def poll(db, body: PollIn, token, *, audio_available=False, radar_count=None):
     # Same 401 for missing/unknown/mismatched devices; never accept DEVICE_API_KEY here.
     device = db.get(Device, body.device_id, with_for_update=True, populate_existing=True)
     install = db.get(DeviceInstallation, body.device_id, populate_existing=True)
@@ -272,6 +273,7 @@ def poll(db, body: PollIn, token, *, audio_available=False):
     install.boot_id, install.last_contact_at = body.boot_id, clock.now()
     install.wifi_ssid, install.wifi_rssi = body.wifi_ssid, body.wifi_rssi
     install.radar_ids = sorted(set(body.radar_ids))
+    install.radar_count = radar_count
     install.audio_available = audio_available
     outgoing = None
     if command and command.status in ACTIVE:

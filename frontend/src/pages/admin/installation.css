@@ -54,6 +54,10 @@
 .box-steps .is-now{color:#0E1726;font-weight:500}.box-steps .is-now span:first-child{background:#EAF0FD;color:#1747B3;box-shadow:inset 0 0 0 1px #BCD0F7}
 /* The radar column narrows with its own width (aside, phone), not the viewport. */
 .installation-radar{container-type:inline-size}
+.radar-editors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:16px}
+.radar-editor{min-width:0;padding:16px;border:1px solid #E4E8EE;border-radius:12px}
+.radar-editor h3{margin:0 0 12px;font-size:16px}
+.radar-editor .actions{gap:8px}
 @container (max-width:300px){.radar-ticks .t4,.radar-ticks .t6{display:none}}
 .box-off{margin:12px 0 0;font-size:13px}
 /* BoxPanel inside one card (Spaces page): hairline sections, notes as plain text (one frame level). */

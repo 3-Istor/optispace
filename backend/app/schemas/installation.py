@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import AliasPath, BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 DeviceId = Annotated[str, Field(pattern=r"^esp32-[0-9A-F]{12}$")]
 Gate = Annotated[int, Field(strict=True, ge=2, le=8)]
@@ -52,6 +52,7 @@ class CommandOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     kind: str
+    radar_id: int | None = Field(default=None, validation_alias=AliasPath("payload", "radar_id"))
     status: str
     created_at: datetime
     expires_at: datetime
@@ -86,6 +87,7 @@ class InstallationOut(BaseModel):
     wifi_networks: list[WifiNetwork]
     wifi_scanned_at: datetime | None
     radar_ids: list[int]
+    radar_count: int | None = None
     radar_configs: dict[str, RadarSnapshot]
     radar_read_required: list[int]
     command: CommandOut | None

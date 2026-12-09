@@ -17,6 +17,11 @@ const COMMAND_STATUS = { pending: 'En attente…', running: 'Application en cour
   succeeded: 'Réglages mis à jour.', expired: 'Délai dépassé. Réessayez.', failed: 'Le réglage a échoué.' }
 const STEPS = ['Wi-Fi', 'Portée', 'Desceller']
 const remoteUp = (d, stale) => d.online && !stale && d.control_ready
+function radarIds(device) {
+  if (device.radar_count) return Array.from({ length: device.radar_count }, (_, i) => i + 1)
+  return [...new Set([1, ...device.radar_ids, ...Object.keys(device.radar_configs).map(Number),
+    ...device.radar_read_required])].sort()
+}
 const UNAVAILABLE = 'Contrôle à distance indisponible'
 
 // Dot + label of a deviceState key; the Spaces list and sheet use it too, so a box reads the same everywhere.
@@ -53,7 +58,8 @@ export function BoxPanel({ deviceId, device, onChanged, pending = false }) {
   }
   const stale = !!error
   const state = deviceState({ online: d.telemetry_online, seal: d.seal, space: d.space_id })
-  const step = !d.online ? 0 : d.space_id && d.seal !== 'sealed' ? 3 : !Object.keys(d.radar_configs ?? {}).length ? 1 : 2
+  const rangesRead = radarIds(d).every(id => d.radar_ids.includes(id) && d.radar_configs[id] && !d.radar_read_required.includes(id))
+  const step = !d.online ? 0 : d.space_id && d.seal !== 'sealed' ? 3 : rangesRead ? 2 : 1
   return <div className="installation-stack">
     {stale && <p role="alert" className="note">Actualisation interrompue : les dernières données affichées peuvent être périmées.</p>}
     <section className="card installation-pad"><div className="installation-title"><b>{d.device_id}</b>
@@ -62,7 +68,7 @@ export function BoxPanel({ deviceId, device, onChanged, pending = false }) {
         <span aria-hidden="true">{i < step ? '✓' : i + 1}</span>{label}{pending && i === 2 && ' (après enregistrement)'}{i < step && <span className="sr-only"> (fait)</span>}</li>)}</ol>
       {!remoteUp(d, stale) && <p role="status" className="muted box-off">{UNAVAILABLE}</p>}</section>
     <Connection device={d} stale={stale} refresh={refresh} />
-    <Radar device={d} stale={stale} refresh={refresh} />
+    <Radar key={deviceId} device={d} stale={stale} refresh={refresh} />
     {d.space_id && d.seal === 'sealed' && <Unseal deviceId={deviceId} onDone={() => { refresh(); onChanged?.() }} />}
   </div>
 }
@@ -79,7 +85,7 @@ export function BoxControls({ deviceId }) {
   return <div className="installation-stack">
     {!remoteUp(d, stale) && <p role="status" className="note">{UNAVAILABLE}</p>}
     <Connection device={d} stale={stale} refresh={refresh} />
-    <Radar device={d} stale={stale} refresh={refresh} />
+    <Radar key={deviceId} device={d} stale={stale} refresh={refresh} />
   </div>
 }
 
@@ -162,63 +168,84 @@ function Connection({ device, stale, refresh }) {
 }
 
 function Radar({ device, stale, refresh }) {
-  const [id, setId] = useState(1)
+  const [posting, setPosting] = useState(false)
+  const [submitted, setSubmitted] = useState(null)
+  const reported = device.command
+  const awaitingPoll = submitted && (!reported || (reported.id !== submitted.id && submitted.created_at > reported.created_at))
+  const command = awaitingPoll ? submitted : reported
+  useEffect(() => {
+    if (submitted && !awaitingPoll) setSubmitted(null)
+  }, [submitted, awaitingPoll])
+  const locked = posting || ['pending', 'running'].includes(command?.status)
+  const connected = remoteUp(device, stale)
+  const ids = radarIds(device)
+  const dual = ids.length === 2 && ids[1] === 2
+  const feedbackAtBox = command?.kind === 'identify' ||
+    (['read_radar', 'set_range', 'test_detection'].includes(command?.kind) && !command.radar_id)
+
+  async function send(payload) {
+    if (!connected || locked) return false
+    setPosting(true)
+    try {
+      setSubmitted(await api.post(`${pathFor(device.device_id)}/commands`, payload))
+      refresh()
+      return true
+    } catch (e) {
+      toast(errorText(e), 'err')
+      return false
+    } finally { setPosting(false) }
+  }
+
+  return <section className="card installation-pad"><div className="installation-title"><h2>{ids.length > 1 ? 'Portée des radars' : 'Portée du radar'}</h2></div>
+    <div className="radar-editors">{ids.map(id => {
+      const label = dual ? (id === 1 ? 'Radar gauche · R1' : 'Radar droit · R2') : `Radar R${id}`
+      const snapshot = device.radar_configs[id]
+      return <RadarRange key={`${id}-${snapshot?.revision}-${snapshot?.gate_cm}`} id={id} label={label}
+        snapshot={snapshot} online={connected && device.radar_ids.includes(id)} connected={connected} locked={locked}
+        failed={device.radar_read_required.includes(id)} audio={device.audio_available} send={send}
+        command={command?.radar_id === id ? command : null} />
+    })}</div>
+    {device.audio_available && <div className="actions"><Button disabled={!connected || locked} onClick={() => send({ kind: 'identify' })}>Faire sonner le boîtier</Button></div>}
+    {feedbackAtBox && <CommandFeedback command={command} />}
+  </section>
+}
+
+function RadarRange({ id, label, snapshot, online, connected, locked, failed, audio, send, command }) {
   const rangeId = useId()
-  const snapshot = device.radar_configs[String(id)]
   const [draft, setDraft] = useState(null)
-  const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(false)
-  const active = ['pending', 'running'].includes(device.command?.status)
-  const online = remoteUp(device, stale) && device.radar_ids.includes(id)
-  const failed = device.radar_read_required.includes(id)
-  useEffect(() => { setDraft(null); setConfirm(false) }, [id, snapshot?.revision, snapshot?.gate_cm])
   const config = snapshot?.config
   const split = config && config.moving_max_gate !== config.stationary_max_gate
   const gate = draft ?? (config ? Math.max(config.moving_max_gate, config.stationary_max_gate) : 2)
   const changed = config && (split || gate !== config.moving_max_gate)
-  const canApply = online && !active && !failed && !!snapshot?.gate_cm && changed
+  const canApply = online && !locked && !failed && !!snapshot?.gate_cm && changed
   const rangeText = snapshot?.gate_cm ? distance(gate, snapshot.gate_cm) : ''
   const radius = gate * 16
-  async function send(kind) {
-    if (busy || (kind === 'set_range' && !canApply)) return
-    setBusy(true)
-    try {
-      const command = kind === 'identify' ? { kind } : { kind, radar_id: id }
-      if (kind === 'set_range') Object.assign(command, {
-        moving_max_gate: gate, stationary_max_gate: gate,
-        expected_revision: snapshot.revision, expected_gate_cm: snapshot.gate_cm,
-      })
-      await api.post(`${pathFor(device.device_id)}/commands`, command)
-      if (kind === 'set_range' || kind === 'read_radar') setDraft(null)
-      setConfirm(false)
-      await refresh()
-    }
-    catch (e) { toast(errorText(e), 'err') }
-    finally { setBusy(false) }
+  async function apply() {
+    if (!canApply) return
+    setConfirm(false)
+    await send({ kind: 'set_range', radar_id: id, moving_max_gate: gate, stationary_max_gate: gate,
+      expected_revision: snapshot.revision, expected_gate_cm: snapshot.gate_cm })
   }
-  return <section className="card installation-pad"><div className="installation-title"><h2>La portée du radar</h2><select className="input" aria-label="Radar à configurer" value={id} onChange={e => setId(Number(e.target.value))}>
-    {[...new Set([id, ...device.radar_ids])].sort().map(i => <option key={i} value={i}>Radar R{i}</option>)}</select></div>
+  return <section className="radar-editor" aria-label={label}><h3>{label}</h3>
     {snapshot?.gate_cm ? <><div className="installation-radar"><svg viewBox="34 22 232 142" role="img" aria-label="Secteur théorique de portée du radar">
       {[2, 4, 6, 8].map((g) => { const r = g * 16; return <path key={g} d={`M${150-r*.866} ${154-r*.5} A${r} ${r} 0 0 1 ${150+r*.866} ${154-r*.5}`} fill="none" stroke="#E4E8EE" /> })}
       <path d={`M150 154 L${150-radius*.866} ${154-radius*.5} A${radius} ${radius} 0 0 1 ${150+radius*.866} ${154-radius*.5} Z`} fill="#C2D5FA" fillOpacity=".6" stroke="#386FCD" strokeDasharray={changed ? '5 5' : undefined} />
       <circle cx="150" cy="154" r="8" fill="#09234A" /></svg>
-      <div className="radar-grid"><label htmlFor={rangeId}>Portée</label>
-        <input id={rangeId} type="range" min={2} max={8} step={1} value={gate} aria-valuetext={rangeText} disabled={!online || busy || active || failed} onChange={e => setDraft(Number(e.target.value))} />
+      <div className="radar-grid"><label htmlFor={rangeId}>Portée<span className="sr-only"> · {label}</span></label>
+        <input id={rangeId} type="range" min={2} max={8} step={1} value={gate} aria-valuetext={rangeText} disabled={!online || locked || failed} onChange={e => setDraft(Number(e.target.value))} />
         <output htmlFor={rangeId}>{rangeText}</output>
         <div className="radar-ticks" aria-hidden="true">{[2, 4, 6, 8].map(g => <span key={g} className={`t${g}`} style={{ '--p': (g - 2) / 6 }}>{distance(g, snapshot.gate_cm)}</span>)}</div></div></div>
       {split && <p className="note">Le boîtier utilise actuellement deux distances ({distance(config.moving_max_gate, snapshot.gate_cm)} et {distance(config.stationary_max_gate, snapshot.gate_cm)}). Appliquer la portée les remplacera toutes les deux.</p>}
-      <p className="muted">Pas de réglage : {snapshot.gate_cm} cm.</p></>
-      : <p className="note">{snapshot ? 'Résolution inconnue : application en mètres indisponible.' : 'Relisez les réglages avant de modifier la portée.'}</p>}
-    {!online && remoteUp(device, stale) && <p className="note">Le boîtier doit déclarer un radar UART disponible.</p>}
-    {['read_radar', 'set_range', 'test_detection', 'identify'].includes(device.command?.kind) && <CommandFeedback command={device.command} />}
-    <div className="actions"><Button disabled={!online || busy || active} busy={busy} onClick={() => send('read_radar')}>Relire les réglages</Button>
-      <Button variant="p" disabled={busy || !canApply} onClick={() => setConfirm(true)}>Appliquer au boîtier</Button></div>
-    {device.audio_available && <div className="actions">
-      <Button disabled={!remoteUp(device, stale) || busy || active} onClick={() => send('identify')}>Faire sonner le boîtier</Button>
-      <Button title={draft !== null && changed ? 'Appliquez la portée avant de la tester.' : undefined} disabled={!online || busy || active || (draft !== null && changed)} onClick={() => send('test_detection')}>Tester la détection (30 s)</Button>
-    </div>}
-    <ConfirmDialog open={confirm && canApply} title={`Appliquer la portée de ${rangeText} ?`} confirmLabel="Appliquer" busy={busy} onConfirm={() => send('set_range')} onCancel={() => setConfirm(false)}>
-      Le radar sera brièvement en maintenance.
+      </> : online && <p className="note">{snapshot ? 'Résolution inconnue. Relisez les réglages.' : 'Lisez les réglages pour afficher la portée.'}</p>}
+    {!online && connected && <p className="note">Radar indisponible.</p>}
+    {failed && online && !locked && <p className="note">Relisez les réglages de ce radar pour modifier sa portée.</p>}
+    <CommandFeedback command={command} />
+    <div className="actions"><Button disabled={!online || locked} onClick={async () => { if (await send({ kind: 'read_radar', radar_id: id })) setDraft(null) }}>{snapshot ? 'Relire les réglages' : 'Lire les réglages'}</Button>
+      <Button variant="p" disabled={!canApply} onClick={() => setConfirm(true)}>Appliquer la portée</Button>
+      {audio && <Button title={draft !== null && changed ? 'Appliquez la portée avant de la tester.' : undefined} disabled={!online || locked || (draft !== null && changed)} onClick={() => send({ kind: 'test_detection', radar_id: id })}>Tester la détection (30 s)</Button>}</div>
+    <ConfirmDialog open={confirm && !!canApply} title={`${label} · Appliquer ${rangeText} ?`} confirmLabel="Appliquer" onConfirm={apply} onCancel={() => setConfirm(false)}>
+      Ce radar sera brièvement en maintenance.
     </ConfirmDialog>
   </section>
 }
