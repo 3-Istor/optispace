@@ -543,7 +543,7 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
         </div>
         <div className="drawer-b">
           {isNew && <div className="photo-card">
-            <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={fromPhoto} />
+            <input ref={fileRef} type="file" accept="image/*" hidden onChange={fromPhoto} />
             <svg className="photo-illu" viewBox="0 0 180 130" role="img" aria-label="Salle de réunion illustrée">
               <rect x="2" y="2" width="176" height="126" rx="10" fill="#fff" />
               <rect x="10" y="10" width="160" height="110" rx="5" fill="#DCE5EE" />
@@ -560,7 +560,7 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
               <small><Icon d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" size={14} />Moins de saisie</small>
               <h3>Commencez par une photo.</h3>
               <p>Capacité, équipements et description proposés à partir de la salle.</p>
-              <Button onClick={() => fileRef.current.click()} disabled={analysing}><Icon d="M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />{analysing ? 'Analyse de la photo…' : 'Prendre une photo'}</Button>
+              <Button onClick={() => fileRef.current.click()} disabled={analysing}><Icon d="M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />{analysing ? 'Analyse de la photo…' : 'Prendre ou choisir une photo'}</Button>
               <p className="fine">Évitez les personnes dans le cadre : la photo est envoyée à Anthropic et n’est pas conservée.</p>
             </div>
           </div>}
