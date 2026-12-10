@@ -177,6 +177,7 @@ const SUGGESTIONS = [
   'Quelle salle a le plus de réservations sans personne ce mois-ci\u00a0?',
   'Quels espaces sont utilisés sans réservation\u00a0?',
   'L’occupation progresse-t-elle par rapport au mois dernier\u00a0?',
+  'Que me conseilles-tu pour mieux utiliser mes salles\u00a0?',
 ]
 const MAX_TURNS = 5
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`
@@ -274,7 +275,7 @@ function Ask({ conv, setConv, fresh }) {
           </div>
         )}
       </>}
-      <span className="limit">{plural(remaining, 'question')} {remaining > 1 ? 'restantes' : 'restante'} dans cette conversation · réponses générées par IA, à vérifier</span>
+      <span className="limit">{plural(remaining, 'question')} {remaining > 1 ? 'restantes' : 'restante'} dans cette conversation · réponses générées par IA, à vérifier{"\u00a0"}; conseils indicatifs</span>
     </section>
   )
 }

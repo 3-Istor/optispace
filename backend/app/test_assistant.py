@@ -355,6 +355,12 @@ def test_ask_logs_counts_only(db, fm, frozen_clock, monkeypatch, caplog):
     assert "secretes" not in caplog.text and "Salle A" not in caplog.text
 
 
+def test_prompt_allows_advice_with_note(db, frozen_clock):
+    prompt = assistant._system(db, "demo-a", frozen_clock.now)
+
+    assert "conseils pour mieux les utiliser" in prompt and f"« {assistant.ADVICE_NOTE} »" in prompt
+
+
 def test_purge_and_author(db, fm, frozen_clock, monkeypatch):
     old_id = seed(db, fm, 2, frozen_clock.now - timedelta(days=91)).id
     elsewhere_id = seed(db, make_user(db, "fm3", organization="demo-b"), 1, frozen_clock.now - timedelta(days=91)).id
