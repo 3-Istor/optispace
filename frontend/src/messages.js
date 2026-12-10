@@ -32,6 +32,7 @@ const ERRORS = {
   DEVICE_NOT_FOUND: 'Ce boîtier n’existe plus. Actualisez la page.',
   SPACE_NOT_FOUND: 'Cet espace n’existe plus. Actualisez la page.',
   SPACE_HAS_DEVICE: 'Cet espace a déjà un boîtier.',
+  SPACE_HAS_BOOKINGS: 'Des réservations sont encore à venir dans cet espace : fermez-le à la réservation, puis supprimez-le une fois qu’elles sont passées ou annulées.',
   INVALID_SETTINGS: 'Réglages incohérents : durées min ≤ max et ouverture avant fermeture.',
   INVALID_SPACE: 'La durée minimale de l’espace doit être inférieure ou égale à sa durée maximale.',
   INVALID_PERIOD: 'Cette période n’est pas valide : au moins une minute écoulée et 31 jours au plus.',
