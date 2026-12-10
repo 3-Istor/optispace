@@ -5,6 +5,7 @@ import { fmtDuration, fmtTime, fromParis, presenceSpans, toParis } from '../../t
 import { Link, useRoute } from '../../router.jsx'
 import { usePolling } from '../../usePolling.js'
 import { Button } from '../../ui/Button.jsx'
+import { ConfirmDialog } from '../../ui/ConfirmDialog.jsx'
 import { EmptyState } from '../../ui/EmptyState.jsx'
 import { Icon, ICONS } from '../../ui/Icon.jsx'
 import { Loader } from '../../ui/Loader.jsx'
@@ -132,7 +133,8 @@ export function Spaces() {
 
   const drawer = form && (
     <SpaceForm space={form} settings={data.settings} known={known} boxId={form.id && deviceOf[form.id]?.id} onClose={() => setTimeout(() => setForm(null), EXIT_MS)}
-      onSaved={(s) => { setForm(null); setType(s.type); setSelId(s.id); refresh() }} />
+      onSaved={(s) => { setForm(null); setType(s.type); setSelId(s.id); refresh() }}
+      onDeleted={() => { setForm(null); setSelId(null); refresh() }} />
   )
 
   const edit = !ofType.length ? (
@@ -458,7 +460,7 @@ function History({ space }) {
 }
 
 // Create/edit drawer. f.min/max_duration_min hold the overrides sent: null follows the type's default (Paramètres).
-export function SpaceForm({ space, settings, known, onClose, onSaved, embedded = false, saveRequest, submitLabel = 'Enregistrer', boxId }) {
+export function SpaceForm({ space, settings, known, onClose, onSaved, onDeleted, embedded = false, saveRequest, submitLabel = 'Enregistrer', boxId }) {
   const ref = useRef(null)
   const fileRef = useRef(null)
   const [analysing, setAnalysing] = useState(false)
@@ -473,6 +475,7 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
   }))
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [deleting, setDeleting] = useState(null) // null, 'ask' or 'busy'
   const close = () => embedded ? onClose?.() : ref.current.close() // fires onClose, like Escape
   const set = (patch) => { setF({ ...f, ...patch }); setErr('') }
 
@@ -529,6 +532,18 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
       // The only conflict on a space is its unique name.
       setErr(e2.code === 'SPACE_NAME_TAKEN' ? 'Un espace porte déjà ce nom.' : errorText(e2))
       setBusy(false)
+    }
+  }
+
+  async function remove() {
+    setDeleting('busy')
+    try {
+      await api.del(`/spaces/${space.id}`)
+      toast(`${space.name} supprimé.`)
+      onDeleted()
+    } catch (e2) {
+      toast(errorText(e2), 'err')
+      setDeleting(null)
     }
   }
 
@@ -642,10 +657,15 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, embedded =
           <span role="alert" style={{ fontSize: 13, color: '#B4232A' }}>{err}</span>
         </div>
         <div className="drawer-f">
+          {!isNew && onDeleted && <Button variant="g" style={{ marginRight: 'auto', color: '#B4232A' }} onClick={() => setDeleting('ask')}>Supprimer</Button>}
           {!embedded && <Button onClick={close}>Annuler</Button>}
           <Button variant="p" type="submit" busy={busy}>{submitLabel}</Button>
         </div>
       </form>
+      {onDeleted && <ConfirmDialog open={!!deleting} danger title={`Supprimer ${space.name} ?`} confirmLabel="Supprimer définitivement"
+        busy={deleting === 'busy'} onConfirm={remove} onCancel={() => setDeleting(null)}>
+        L’espace et tout son historique (réservations passées, mesures) sont effacés, sans retour possible. Son boîtier reste à votre entreprise, prêt à être associé ailleurs. Impossible tant que des réservations sont à venir.
+      </ConfirmDialog>}
       {/* Outside the form: the Wi-Fi dialog has its own form, and box settings apply at once, not on Enregistrer. */}
       {boxId && !embedded && <aside className="drawer-side" aria-labelledby="sf-box-h">
         <div className="drawer-h"><h2 id="sf-box-h" style={{ fontSize: 17 }}>Boîtier</h2><span className="num muted" style={{ fontSize: 13 }}>{boxId}</span></div>

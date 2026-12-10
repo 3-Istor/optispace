@@ -1,10 +1,10 @@
 from unittest.mock import ANY
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from app.models import AbsenceEpisode
-from app.models.enums import EpisodeKind, Presence, ReservationStatus, SpaceType
+from app.models import AbsenceEpisode, Device, Notification, Observation, Reservation, Space, SpaceStatus
+from app.models.enums import EpisodeKind, NotificationType, Presence, ReservationStatus, SealState, SpaceType
 from app.services import occupancy
 from app.testkit import SEC, at, book, heartbeats, iso, make_space, make_user
 
@@ -147,6 +147,34 @@ def test_create_and_patch_space(client, db, claims):
     assert (same.status_code, same.json()["min_duration_min"], same.json()["max_duration_min"]) == (200, 60, 60)
     claims["groups"] = []
     assert client.patch(space_url, json={"capacity": 2}).status_code == 403
+
+
+def test_delete_space(client, db, claims):
+    space = make_space(db)
+    make_space(db, "Bulle 2")  # untouched
+    past = book(db, space, at("08:00"), at("09:00"))
+    heartbeats(db, space, Presence.ABSENT, at("08:00"), at("08:00:20"))  # opens a no-show episode
+    assert db.scalar(select(AbsenceEpisode.id).where(AbsenceEpisode.reservation_id == past.id))
+    db.add(Notification(user_id=past.user_id, type=NotificationType.RELEASED, reservation_id=past.id, space_id=space.id))
+    upcoming = book(db, space, at("14:00"), at("15:00"))
+    db.commit()
+    sid, box_id, url = space.id, f"esp32-{space.id.hex[:12].upper()}", f"{URL}/{space.id}"
+    assert client.delete(url).status_code == 403
+    claims["groups"] = FM
+
+    blocked = client.delete(url)
+
+    assert (blocked.status_code, blocked.json()) == (409, {"detail": "SPACE_HAS_BOOKINGS"})
+    upcoming.status = ReservationStatus.CANCELLED
+    db.commit()
+    assert client.delete(url).status_code == 204
+    db.expire_all()
+    assert db.get(Space, sid) is None and db.scalar(select(func.count()).select_from(Space)) == 1
+    for model in (Reservation, Observation, SpaceStatus, Notification, AbsenceEpisode):
+        assert db.scalar(select(func.count()).select_from(model)) == 0, model
+    box = db.get(Device, box_id)
+    assert (box.space_id, box.seal) == (None, SealState.SEALED)
+    assert client.delete(url).status_code == 404
 
 
 @pytest.mark.parametrize("route", ["/api/v1/spaces", "/api/v1/spaces/{id}", "/api/v1/reservations/mine"])

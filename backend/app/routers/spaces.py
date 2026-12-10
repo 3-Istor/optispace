@@ -4,12 +4,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime
-from sqlalchemy import select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app import clock
 from app.database import get_db
-from app.models import AbsenceEpisode, AppUser, Observation, Reservation, Space, SpaceStatus
+from app.models import AbsenceEpisode, AppUser, Device, Notification, Observation, Reservation, Space, SpaceStatus
 from app.models.enums import ReservationStatus, SpaceType
 from app.schemas.spaces import (
     CurrentReservation, DayReservation, EpisodeOut, History, HistoryReservation, ObservationOut, SpaceDetail, SpaceIn,
@@ -148,6 +148,26 @@ def update_space(space_id: UUID, body: SpacePatch, user: AppUser = Depends(requi
     alerts.on_space_available(db, space, now, before)
     db.commit()
     return space_out(db, space, now, fm=True)
+
+
+@router.delete("/spaces/{space_id}", status_code=204)
+def delete_space(space_id: UUID, user: AppUser = Depends(require_fm), db: Session = Depends(get_db)):
+    """For good, history included; its box goes back to the company, resealed. 409 SPACE_HAS_BOOKINGS while an active
+    reservation has not ended."""
+    space = _space(db, space_id, user)
+    if db.scalar(select(Reservation.id).where(Reservation.space_id == space.id, Reservation.end_at > clock.now(),
+                                              Reservation.status == ReservationStatus.ACTIVE).limit(1)):
+        raise HTTPException(status_code=409, detail="SPACE_HAS_BOOKINGS")
+    if device_id := db.scalar(select(Device.id).where(Device.space_id == space.id)):
+        devices.assign(db, device_id, None, user.organization)
+    reservations = select(Reservation.id).where(Reservation.space_id == space.id)
+    db.execute(delete(Notification).where(or_(Notification.space_id == space.id,
+                                              Notification.reservation_id.in_(reservations))))
+    db.execute(delete(AbsenceEpisode).where(AbsenceEpisode.reservation_id.in_(reservations)))
+    for model in (Reservation, Observation, SpaceStatus):
+        db.execute(delete(model).where(model.space_id == space.id))
+    db.delete(space)
+    db.commit()
 
 
 @router.get("/spaces/{space_id}/history", response_model=History)
