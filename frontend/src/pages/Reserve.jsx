@@ -109,7 +109,7 @@ export function Reserve({ me }) {
   const freeCount = spaces.filter((s) => hit(s) && isFree(s)).length
   const nFilters = (c.cap ? 1 : 0) + (c.floor === '' ? 0 : 1) + c.eq.length
   // Free spaces first, then the ones taken on the slot.
-  const listed = [...spaces].sort((a, b) => isFree(b) - isFree(a) || a.name.localeCompare(b.name, 'fr'))
+  const listed = spaces.toSorted((a, b) => isFree(b) - isFree(a) || a.name.localeCompare(b.name, 'fr'))
 
   // Free-text search: one patch from the model's criteria; nulls leave the criteria as they are.
   // `live` (voice) turns false when the user cancelled: the answer is then dropped.
