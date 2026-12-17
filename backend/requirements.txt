@@ -10,6 +10,6 @@ PyJWT[crypto]==2.15.1
 pywebpush==2.5.0
 tzdata==2026.6
 icalendar==7.3.3
-recurring-ical-events==3.10.0
+recurring-ical-events==3.10.3
 anthropic==2.18.0
 cryptography==51.0.1
