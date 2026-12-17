@@ -11,5 +11,5 @@ pywebpush==2.5.0
 tzdata==2026.6
 icalendar==7.3.3
 recurring-ical-events==3.10.3
-anthropic==2.18.0
+anthropic==2.19.0
 cryptography==51.0.1
