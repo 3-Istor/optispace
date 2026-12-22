@@ -2,6 +2,9 @@ server {
     listen 3001;
     root /usr/share/nginx/html;
 
+    # No framing of the app (clickjacking). Not inherited by locations that set their own add_header.
+    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+
     # Resolved per request so nginx starts before the backend exists; ignores DNS search domains.
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
 

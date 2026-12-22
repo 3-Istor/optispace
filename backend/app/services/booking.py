@@ -1,5 +1,5 @@
 """Reservations: slot rules, conflicts and availability (spec §4.1)."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from sqlalchemy import exists, func, select
@@ -66,6 +66,8 @@ def _grid() -> int:
 
 
 def _aligned(t: datetime) -> bool:
+    # On the UTC instant: a +00:03 offset would otherwise pass with an off-grid time.
+    t = t.astimezone(timezone.utc)
     return t.minute % _grid() == 0 and t.second == 0 and t.microsecond == 0
 
 

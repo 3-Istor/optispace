@@ -1,3 +1,4 @@
+from datetime import timedelta, timezone
 from unittest.mock import ANY
 
 from sqlalchemy import func, select, text
@@ -41,6 +42,16 @@ def test_create_aligned_5_min(client, db):
 
     for start, end in (("10:03", "10:30"), ("10:05", "10:33"), ("10:05:30", "10:30")):
         assert code(post(client, space, at(start), at(end))) == (422, "INVALID_SLOT")
+
+
+def test_grid_checked_on_the_utc_instant(client, db):
+    space = make_space(db)
+    # 10:00+00:03 is 09:57Z: on the grid locally, off it in UTC.
+    off = timezone(timedelta(minutes=3))
+    body = {"space_id": str(space.id), "start_at": at("10:00").replace(tzinfo=off).isoformat(),
+            "end_at": at("10:30").replace(tzinfo=off).isoformat()}
+
+    assert code(client.post(URL, json=body)) == (422, "INVALID_SLOT")
 
 
 def test_duration_bounds_by_type(client, db):
