@@ -311,7 +311,7 @@ function AddTab({ spaces, free, device, unprepared, deviceOf, settings, known, b
               <span className="muted" style={{ fontSize: 13 }}>Le boîtier {box} rejoint l’espace choisi.</span>
             </div>
             <div role="radiogroup" aria-labelledby="att-h">
-              {[...spaces].sort((a, b) => !!deviceOf[a.id] - !!deviceOf[b.id] || byName(a, b)).map((s) => {
+              {spaces.toSorted((a, b) => !!deviceOf[a.id] - !!deviceOf[b.id] || byName(a, b)).map((s) => {
                 const taken = !!deviceOf[s.id] // the FM detaches the current box first
                 return (
                   <label key={s.id} className="hl" aria-disabled={taken || undefined}
@@ -396,7 +396,7 @@ function History({ space }) {
     const now = Date.now()
     const day0 = +fromParis(date, '00:00')
     const day1 = +fromParis(next, '00:00')
-    const reservations = [...(data.reservations ?? [])].sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))
+    const reservations = (data.reservations ?? []).toSorted((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))
     const episodes = data.episodes ?? []
     const booked = reservations.filter((r) => r.status !== 'cancelled').map((r) => [Date.parse(r.start_at), Date.parse(r.released_at ?? r.end_at), '#9DB8EE'])
     const absent = episodes.map((e) => [Date.parse(e.opened_at), Date.parse(e.closed_at ?? e.deadline_at), '#F2C59A'])
@@ -633,7 +633,7 @@ export function SpaceForm({ space, settings, known, onClose, onSaved, onDeleted,
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <input className="input" value={extra} maxLength={50} placeholder="Autre équipement…" aria-label="Autre équipement" style={{ flex: 1, minWidth: 0 }}
-                onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addExtra() } }} />
+                onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!e.nativeEvent.isComposing && e.keyCode !== 229) addExtra() } }} />
               <Button onClick={addExtra}>Ajouter</Button>
             </div>
           </div>
