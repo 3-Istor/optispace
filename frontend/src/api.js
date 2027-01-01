@@ -26,8 +26,7 @@ async function request(method, path, body, withStatus = false, { signal, timeout
     res = await fetch(`/api/v1${path}`, {
       method,
       redirect: 'manual',
-      // Without AbortSignal.any (Safari < 17.4, Firefox < 124) only the caller's signal applies, else the timeout.
-      signal: signals.length > 1 && AbortSignal.any ? AbortSignal.any(signals) : signals[0],
+      signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0],
       headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(companyView() ? { 'X-OptiSpace-View': 'company' } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     })

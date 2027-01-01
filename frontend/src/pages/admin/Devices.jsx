@@ -35,7 +35,7 @@ const since = (iso) => `depuis ${fmtAgo(iso).replace(/^(il y a|à) /, '')}`
 // A space holds one device: occupied spaces stay listed but disabled (the FM detaches first).
 function SpaceSelect({ device, devices, spaces, value, onChange, style }) {
   const taken = new Set(devices.filter((d) => d.space && d.id !== device.id).map((d) => d.space.id))
-  const sorted = [...spaces].sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+  const sorted = spaces.toSorted((a, b) => a.name.localeCompare(b.name, 'fr'))
   return (
     <label className="field" style={style}><span className="lbl">Espace</span>
       <select className="input" value={value} onChange={(e) => onChange(e.target.value)} style={{ width: '100%' }}>
@@ -79,7 +79,7 @@ export function Devices({ me }) {
   if (!data) return <>{header}{error ? <EmptyState title="Chargement impossible">{errorText(error)}</EmptyState> : <Loader label="Chargement des boîtiers" />}</>
   if (!count) return <>{header}<EmptyState title="Aucun boîtier">Les boîtiers apparaissent ici dès leur première connexion.</EmptyState></>
 
-  const devices = [...data.devices].sort((a, b) => ORDER.indexOf(deviceState(a)) - ORDER.indexOf(deviceState(b)) || a.id.localeCompare(b.id))
+  const devices = data.devices.toSorted((a, b) => ORDER.indexOf(deviceState(a)) - ORDER.indexOf(deviceState(b)) || a.id.localeCompare(b.id))
   const cur = devices.find((d) => d.id === selId) ?? devices[0]
   const st = deviceState(cur)
   const space = data.spaces.find((s) => s.id === cur.space?.id)

@@ -139,7 +139,7 @@ function Parc({ spaces }) {
 }
 
 function Periods({ company, onChange }) {
-  const subs = [...company.subscriptions].sort((a, b) => (a.starts_on < b.starts_on ? -1 : 1))
+  const subs = company.subscriptions.toSorted((a, b) => (a.starts_on < b.starts_on ? -1 : 1))
   const last = subs.at(-1)
   const [form, setForm] = useState({
     starts_on: toParis(new Date()).date,
@@ -215,7 +215,7 @@ function Company({ org }) {
   const crumb = <><Link to="/clients">Clients</Link> / {c?.name ?? '…'}</>
   if (!c) return <><PageHeader title="Client" crumb={crumb} />{error ? <EmptyState title="Chargement impossible">{errorText(error)}</EmptyState> : <Loader label="Chargement de la fiche" />}</>
 
-  const subs = [...c.subscriptions].sort((a, b) => (a.starts_on < b.starts_on ? -1 : 1))
+  const subs = c.subscriptions.toSorted((a, b) => (a.starts_on < b.starts_on ? -1 : 1))
   const months = lastMonths()
   const weeks = c.bookings_by_week
   const devices = c.devices.in_service + c.devices.offline + c.devices.sealed
